@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 480" width="1080" height="480" role="img" aria-label="Components of the Android app and the Windows host, connected by an encrypted UDP channel and a TLS channel" xmlns:c2pa="http://c2pa.org/manifest">
+  <style>
+    :root { --bg: #f6f7f9; --surface: #ffffff; --fg: #1b2230; --muted: #5d6676; --line: #d9dde4;
+            --udp: #2457c5; --udp-soft: #e5ecfa; --tcp: #b4530f; --tcp-soft: #f8eadf; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #12151b; --surface: #1a1f28; --fg: #e4e7ec; --muted: #9aa3b2; --line: #2e3542;
+              --udp: #7ea3f2; --udp-soft: #1e2a44; --tcp: #eb9a5c; --tcp-soft: #3a2618; }
+    }
+    text { font-family: "Segoe UI", -apple-system, Helvetica, Arial, sans-serif; fill: var(--fg); }
+    .sub { font-size: 11.5px; fill: var(--muted); }
+    .ttl { font-size: 14px; font-weight: 600; }
+    .lbl { font-size: 13px; font-weight: 600; }
+    .canvas { fill: var(--surface); }
+    .box { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+    .frame { fill: var(--bg); stroke: var(--line); stroke-width: 1.5; }
+    .link { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+    .udp { stroke: var(--udp); stroke-width: 3; fill: none; }
+    .tcp { stroke: var(--tcp); stroke-width: 3; fill: none; }
+    .udpfill { fill: var(--udp); }
+    .tcpfill { fill: var(--tcp); }
+    .mutedfill { fill: var(--muted); }
+    .pill-udp { fill: var(--udp-soft); stroke: var(--udp); stroke-width: 1.2; }
+    .pill-tcp { fill: var(--tcp-soft); stroke: var(--tcp); stroke-width: 1.2; }
+    .pill-udp-t { fill: var(--udp); font-size: 12px; font-weight: 600; font-family: Consolas, monospace; }
+    .pill-tcp-t { fill: var(--tcp); font-size: 12px; font-weight: 600; font-family: Consolas, monospace; }
+    .win { fill: var(--bg); stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 4 3; }
+  </style>
+  <defs>
+    <marker id="aU" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="udpfill"/></marker>
+    <marker id="aT" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="tcpfill"/></marker>
+    <marker id="aM" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="mutedfill"/></marker>
+  </defs>
+
+  <rect width="1080" height="480" class="canvas"/>
+
+  <!-- Android app -->
+  <rect x="20" y="40" width="280" height="420" rx="28" class="frame"/>
+  <text x="44" y="76" class="ttl">Android app</text>
+  <text x="276" y="76" class="sub" text-anchor="end">Kotlin · Compose</text>
+
+  <rect x="44" y="100" width="232" height="52" rx="8" class="box"/>
+  <text x="60" y="122" class="lbl">Touchpad</text><text x="60" y="140" class="sub">Deltas at touch sample rate</text>
+  <rect x="44" y="172" width="232" height="52" rx="8" class="box"/>
+  <text x="60" y="194" class="lbl">Keyboard and commands</text><text x="60" y="212" class="sub">Text, special keys, custom buttons</text>
+  <rect x="44" y="244" width="232" height="52" rx="8" class="box"/>
+  <text x="60" y="266" class="lbl">Monitor view</text><text x="60" y="284" class="sub">Layout, thumbnails, windows</text>
+  <rect x="44" y="360" width="232" height="60" rx="8" class="box"/>
+  <text x="60" y="384" class="lbl">Connection</text><text x="60" y="402" class="sub">mDNS · pairing · session</text>
+
+  <line x1="160" y1="152" x2="160" y2="172" class="link"/>
+  <line x1="160" y1="224" x2="160" y2="244" class="link"/>
+  <line x1="160" y1="296" x2="160" y2="358" class="link" marker-end="url(#aM)"/>
+
+  <!-- Windows host -->
+  <rect x="520" y="40" width="548" height="420" rx="14" class="frame"/>
+  <!-- Channels -->
+  <path d="M276 378 H380 V126 H542" class="udp" marker-end="url(#aU)"/>
+  <path d="M278 404 H440 V226 H542" class="tcp" marker-start="url(#aT)" marker-end="url(#aT)"/>
+  <rect x="420" y="105" width="92" height="22" rx="11" class="pill-udp"/>
+  <text x="466" y="120" class="pill-udp-t" text-anchor="middle">UDP</text>
+  <text x="466" y="146" class="sub" text-anchor="middle">120 Hz+</text>
+  <text x="466" y="162" class="sub" text-anchor="middle">encrypted</text>
+  <rect x="448" y="205" width="88" height="22" rx="11" class="pill-tcp"/>
+  <text x="492" y="220" class="pill-tcp-t" text-anchor="middle">TLS 1.3</text>
+
+  <text x="544" y="76" class="ttl">Windows host</text>
+  <text x="1044" y="76" class="sub" text-anchor="end">Python, input path in Rust · tray</text>
+
+  <rect x="544" y="100" width="160" height="52" rx="8" class="box"/>
+  <text x="560" y="122" class="lbl">UDP receiver</text><text x="560" y="140" class="sub">Rust · decrypt, sequence</text>
+  <rect x="544" y="200" width="160" height="52" rx="8" class="box"/>
+  <text x="560" y="222" class="lbl">Control server</text><text x="560" y="240" class="sub">TLS 1.3, pairing</text>
+  <rect x="544" y="300" width="160" height="52" rx="8" class="box"/>
+  <text x="560" y="322" class="lbl">Tray</text><text x="560" y="340" class="sub">pystray, pairing code</text>
+
+  <rect x="760" y="100" width="160" height="52" rx="8" class="box"/>
+  <text x="776" y="122" class="lbl">Input loop</text><text x="776" y="140" class="sub">Rust · 1 kHz, buffer</text>
+  <rect x="760" y="200" width="160" height="52" rx="8" class="box"/>
+  <text x="776" y="222" class="lbl">Commands</text><text x="776" y="240" class="sub">Programs, macros</text>
+  <rect x="760" y="300" width="160" height="52" rx="8" class="box"/>
+  <text x="776" y="322" class="lbl">Monitors, windows</text><text x="776" y="340" class="sub">dxcam, mss</text>
+
+  <rect x="952" y="100" width="100" height="252" rx="8" class="win"/>
+  <text x="1002" y="372" class="sub" text-anchor="middle">Win32</text>
+  <text x="1002" y="130" class="sub" text-anchor="middle">SendInput</text>
+  <text x="1002" y="230" class="sub" text-anchor="middle">CreateProcess</text>
+  <text x="1002" y="322" class="sub" text-anchor="middle">DXGI</text>
+  <text x="1002" y="338" class="sub" text-anchor="middle">SetWindowPos</text>
+
+  <line x1="704" y1="126" x2="758" y2="126" class="link" marker-end="url(#aM)"/>
+  <line x1="704" y1="226" x2="758" y2="226" class="link" marker-end="url(#aM)"/>
+  <line x1="704" y1="214" x2="758" y2="146" class="link" marker-end="url(#aM)"/>
+  <line x1="704" y1="238" x2="758" y2="306" class="link" marker-start="url(#aM)" marker-end="url(#aM)"/>
+  <line x1="624" y1="300" x2="624" y2="254" class="link" marker-end="url(#aM)"/>
+  <line x1="920" y1="126" x2="950" y2="126" class="link" marker-end="url(#aM)"/>
+  <line x1="920" y1="226" x2="950" y2="226" class="link" marker-end="url(#aM)"/>
+  <line x1="920" y1="326" x2="950" y2="326" class="link" marker-start="url(#aM)" marker-end="url(#aM)"/>
+
+  <text x="544" y="400" class="sub">All traffic is encrypted. Unknown devices are rejected.</text>
+  <text x="544" y="418" class="sub">Pairing with a 6 digit code, then certificate pinning.</text>
+<metadata><c2pa:manifest>AAAWgmp1bWIAAAAeanVtZGMycGEAEQAQgAAAqgA4m3EDYzJwYQAAABZcanVtYgAAAEdqdW1kYzJtYQARABCAAACqADibcQN1cm46YzJwYTo4Y2E2NjUzZi04MDgyLTQyYmQtOTdiNy03NmI0YjBiMGFhYmIAAAADl2p1bWIAAAApanVtZGMyYXMAEQAQgAAAqgA4m3EDYzJwYS5hc3NlcnRpb25zAAAAALxqdW1iAAAARGp1bWRjYm9yABEAEIAAAKoAOJtxE2MycGEuaW5ncmVkaWVudC52MwAAAAAYYzJzaB/bygcJ+pY9fz9+YyTcb+AAAABwY2JvcqNpZGM6Zm9ybWF0bWltYWdlL3N2Zyt4bWxqaW5zdGFuY2VJRHgseG1wOmlpZDpiYzdmNWE3NC1lYTE5LTRkOTktYjkwYy02ZDQ0ZWE0ZGQ5NGFscmVsYXRpb25zaGlwaHBhcmVudE9mAAAB4mp1bWIAAABBanVtZGNib3IAEQAQgAAAqgA4m3ETYzJwYS5hY3Rpb25zLnYyAAAAABhjMnNosO1ZvYACO5qAmuiTu4wEngAAAZljYm9yomdhY3Rpb25zgqJmYWN0aW9ua2MycGEub3BlbmVkanBhcmFtZXRlcnOha2luZ3JlZGllbnRzgaJjdXJseC1zZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmluZ3JlZGllbnQudjNkaGFzaFggSm5eztj/BHSd6BdrYAXGiQvsUZ2vxeP+HYNHfydRN9ekZmFjdGlvbngdY29tLmFudGhyb3BpYy5jbGF1ZGUucHJvdmlkZWRqcGFyYW1ldGVyc6F4H2NvbS5hbnRocm9waWMub3JpZ2luLWNvbmZpZGVuY2VndW5rbm93bmtkZXNjcmlwdGlvbnhmQ2xhdWRlIHByb3ZpZGVkIHRoaXMgZmlsZSBhdCB0aGUgcmVxdWVzdCBvZiBhIHVzZXIgYW5kIG1heSBoYXZlIGNyZWF0ZWQgb3IgbW9kaWZpZWQgdGhlIGZpbGUgY29udGVudHMubXNvZnR3YXJlQWdlbnShZG5hbWVmQ2xhdWRlcmFsbEFjdGlvbnNJbmNsdWRlZPUAAADIanVtYgAAAEBqdW1kY2JvcgARABCAAACqADibcRNjMnBhLmhhc2guZGF0YQAAAAAYYzJzaEG1oc7wClnf+8Off/5KKgIAAACAY2JvcqVjYWxnZnNoYTI1NmNwYWRMAAAAAAAAAAAAAAAAZGhhc2hYIExLP/+KO49h+rgD3wSPNtn7wZ0wKZCHagOhfwhiarJ+ZG5hbWVuanVtYmYgbWFuaWZlc3RqZXhjbHVzaW9uc4GiZXN0YXJ0GRt+Zmxlbmd0aBkeBAAAAj5qdW1iAAAAJ2p1bWRjMmNsABEAEIAAAKoAOJtxA2MycGEuY2xhaW0udjIAAAACD2Nib3KlY2FsZ2ZzaGEyNTZpc2lnbmF0dXJleE1zZWxmI2p1bWJmPS9jMnBhL3VybjpjMnBhOjhjYTY2NTNmLTgwODItNDJiZC05N2I3LTc2YjRiMGIwYWFiYi9jMnBhLnNpZ25hdHVyZWppbnN0YW5jZUlEeCx4bXA6aWlkOjk3NTc2ZDNlLTk3NzktNDJhYy1iZDkyLWI5YjdmYzQ3NjIyOHJjcmVhdGVkX2Fzc2VydGlvbnODomN1cmx4LXNlbGYjanVtYmY9YzJwYS5hc3NlcnRpb25zL2MycGEuaW5ncmVkaWVudC52M2RoYXNoWCBKbl7O2P8EdJ3oF2tgBcaJC+xRna/F4/4dg0d/J1E316JjdXJseCpzZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmFjdGlvbnMudjJkaGFzaFgg2Gs142jIYZuCCAAtOwVAztQz9ICfZ6eUkS3zgfLGe8qiY3VybHgpc2VsZiNqdW1iZj1jMnBhLmFzc2VydGlvbnMvYzJwYS5oYXNoLmRhdGFkaGFzaFggLrqNBeiDAWeonlDXHOJtrbrsrCVyvx2cAP098/BSTHV0Y2xhaW1fZ2VuZXJhdG9yX2luZm+jZG5hbWVvQW50aHJvcGljIEZpbGVzZ3ZlcnNpb25lMS4wLjBrc3BlY1ZlcnNpb25lMi40LjAAABA4anVtYgAAAChqdW1kYzJjcwARABCAAACqADibcQNjMnBhLnNpZ25hdHVyZQAAABAIY2JvctKEWQISogEmGCFZAgowggIGMIIBjaADAgECAhRA5aAK7sI50L64g/oGQgU9Z1UTADAKBggqhkjOPQQDAzBJMRcwFQYDVQQKEw5BbnRocm9waWMsIFBCQzEuMCwGA1UEAxMlQW50aHJvcGljIENvbnRlbnQgQ3JlZGVudGlhbHMgUm9vdCBDQTAeFw0yNjA4MDcxODQzNTZaFw0yODA4MDYxOTQzNTZaMEQxFzAVBgNVBAoTDkFudGhyb3BpYywgUEJDMSkwJwYDVQQDEyBBbnRocm9waWMgQ2xhdWRlIENvbnRlbnQgU2lnbmluZzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJh6CmvLUBgFFNU0vUKlOVtE6djd17L5SuwX0LemFisBM3dkd/3cyjxFA3Qo5S46fX0/ihY0VZ7mfb9KF703t5OjWDBWMA4GA1UdDwEB/wQEAwIHgDAVBgNVHSUEDjAMBgorBgEEAYPoXgIBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUzlHiBIFOZFsj+OPEz5o+nMHXXMIwCgYIKoZIzj0EAwMDZwAwZAIwMXMdFJ4BetLLVY7ORuE9noqbbAZOZn/aArXyTwFAZfKrPzxF2vPoJNf1+UCdg1XGAjBwX1zd9WGqYkqmL5SFqw1QySjr1zJfpJM9+1rdDwSPLMOPOjKuiXjoU/pUUeG9RwmhY3BhZFkNngAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPZYQK7eSX9KWw5/2QBDgzU/QljvDRuGsaXE0JUqC9nhzmBM8GhEghNznq7fEgFcRPGLl2mbG5dVU3h5hd4oD0Bp7FI=</c2pa:manifest></metadata></svg>
