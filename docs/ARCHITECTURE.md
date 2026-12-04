@@ -123,7 +123,7 @@ Touch events are collected on the main thread and handed to a dedicated UDP send
 | --- | --- |
 | Runtime | Python 3.12+, managed with uv |
 | Input path | Rust (stable), PyO3, built with maturin |
-| Input injection | `SendInput` via the `windows` crate |
+| Input injection | `SendInput` via the `windows-sys` crate |
 | Timing | High resolution waitable timer, input loop at 1 kHz |
 | Monitor layout | `EnumDisplayMonitors`, `GetMonitorInfo`, per monitor DPI awareness v2 |
 | Thumbnails | dxcam (DXGI Desktop Duplication), mss as fallback; JPEG via libjpeg-turbo, 2 fps, 5 fps while dragging |
