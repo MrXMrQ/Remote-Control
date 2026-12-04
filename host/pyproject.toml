@@ -1,0 +1,47 @@
+[project]
+name = "remote-control"
+description = "Windows host for Remote Control"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+dynamic = ["version"]
+dependencies = []
+
+[project.scripts]
+remote-control = "remote_control.app:main"
+
+[dependency-groups]
+dev = [
+    "maturin>=1.9,<2",
+    "pytest>=8",
+    "ruff>=0.8",
+]
+
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[tool.maturin]
+manifest-path = "native/Cargo.toml"
+module-name = "remote_control.rc_input"
+python-source = "src"
+features = ["pyo3/extension-module"]
+
+[tool.uv]
+# Rebuild the native module when Rust sources change
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "native/Cargo.toml" },
+    { file = "native/src/**/*.rs" },
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["bench: performance benchmarks"]

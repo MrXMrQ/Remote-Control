@@ -11,6 +11,13 @@ venv/
 htmlcov/
 *.egg-info/
 
+# Rust
+target/
+
+# Native module built in place (maturin develop)
+host/src/remote_control/*.pyd
+host/src/remote_control/*.so
+
 # Build output (PyInstaller, Nuitka)
 host/build/
 host/dist/
