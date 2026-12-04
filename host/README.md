@@ -25,6 +25,7 @@ host/
 │   ├── src/
 │   └── Cargo.toml
 ├── tests/
+├── tools/                Developer scripts, e.g. mouse demo without the app
 └── pyproject.toml
 ```
 
@@ -43,5 +44,6 @@ Requirements: [uv](https://docs.astral.sh/uv/), Rust via [rustup](https://rustup
 | Tests | `uv run pytest` |
 | Lint, format | `uv run ruff check .`, `uv run ruff format .` |
 | Rust lint, tests (in `native/`) | `cargo clippy --all-targets -- -D warnings`, `cargo test` |
+| Mouse demo, moves the cursor in a circle | `uv run python tools/demo_motion.py` |
 
 `uv sync` and `uv run` rebuild the native module automatically when files in `native/` change.
