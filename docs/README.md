@@ -5,7 +5,7 @@
 | [CONCEPT.md](CONCEPT.md) | Goal, scope, features, roadmap |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Components, design rules, threading, performance budgets, security |
 | [CI.md](CI.md) | Workflows, benchmarks, releases, dependency updates |
-| PROTOCOL.md | Wire format and messages (written alongside v0.1.0) |
+| [PROTOCOL.md](PROTOCOL.md) | Wire format, pairing, messages, test vectors |
 | SECURITY.md | Threat model and key handling (written alongside v0.1.0) |
 
 ---
