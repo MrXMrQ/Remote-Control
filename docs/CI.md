@@ -2,9 +2,14 @@
 
 How the repository is checked, benchmarked and released with GitHub Actions. Free options only.
 
-| Status |
-| --- |
-| Planned for v0.1.0 |
+| Part | Status |
+| --- | --- |
+| `ci.yml`, `CI result`, host | ✓ Active |
+| android | Planned (with the Android project) |
+| docs | Planned |
+| bench | Planned |
+| release | Planned |
+| Dependabot | Planned |
 
 ---
 
@@ -125,7 +130,7 @@ From v1.0.0 the `.exe` is signed through the SignPath Foundation as an extra ste
 - Default `permissions: contents: read`. Only the release job gets `contents: write`.
 - Pull requests from forks run with `pull_request`, never `pull_request_target`, so they cannot read secrets.
 - Secrets are only used in `release.yml`.
-- Third party actions are pinned to a full commit SHA; Dependabot keeps them current.
+- Third party actions use major version tags for now. With Dependabot they are pinned to full commit SHAs, which Dependabot then keeps current.
 
 ---
 

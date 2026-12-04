@@ -1,0 +1,8 @@
+# Path filters per component, used by the changes job in ci.yml.
+# A new component gets one entry here, one reusable workflow and one job in ci.yml.
+
+host:
+  - "host/**"
+  - ".github/workflows/_host.yml"
+  - ".github/workflows/ci.yml"
+  - ".github/filters.yml"

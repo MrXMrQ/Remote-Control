@@ -1,0 +1,60 @@
+name: Host
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Lint and tests
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: host
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: host/uv.lock
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: host/native
+
+      - name: Install Python
+        run: uv python install
+
+      - name: Expose Python to PyO3
+        shell: pwsh
+        run: |
+          $py = uv python find
+          "PYO3_PYTHON=$py" >> $env:GITHUB_ENV
+          Split-Path $py >> $env:GITHUB_PATH
+
+      - name: Install dependencies and build native module
+        run: uv sync --locked
+
+      - name: Ruff lint
+        run: uv run ruff check .
+
+      - name: Ruff format
+        run: uv run ruff format --check .
+
+      - name: Rust format
+        working-directory: host/native
+        run: cargo fmt --check
+
+      - name: Clippy
+        working-directory: host/native
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Rust tests
+        working-directory: host/native
+        run: cargo test
+
+      - name: Python tests
+        run: uv run pytest
