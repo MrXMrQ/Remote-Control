@@ -28,6 +28,8 @@ python-source = "src"
 features = ["pyo3/extension-module"]
 
 [tool.uv]
+# Use Python managed by uv, not the Microsoft Store or system install
+python-preference = "only-managed"
 # Rebuild the native module when Rust sources change
 cache-keys = [
     { file = "pyproject.toml" },
