@@ -1,0 +1,18 @@
+[package]
+name = "rc_input"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+publish = false
+
+[lib]
+name = "rc_input"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pyo3 = { version = "0.27", features = ["abi3-py312"] }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
