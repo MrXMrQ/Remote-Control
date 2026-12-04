@@ -145,8 +145,8 @@ sequenceDiagram
     participant B as Jitter buffer
     participant L as Input loop
 
-    T->>U: seq 41, dx, dy
-    T->>U: seq 42, dx, dy
+    T->>U: seq 41, total x, y
+    T->>U: seq 42, total x, y
     U->>B: 41, 42 (burst)
     B->>L: deltas spread over ticks
     L->>L: SendInput (relative)
@@ -155,8 +155,8 @@ sequenceDiagram
     L->>L: SendInput (button)
 ```
 
-1. The phone accumulates touch deltas and sends one UDP packet per touch frame: sequence number, `dx`, `dy`, scroll deltas, timestamp.
-2. The host drops packets older than the last applied sequence number.
+1. The phone sends one UDP packet per touch frame: sequence number, timestamp and the running totals of motion and scroll since session start.
+2. The host drops packets older than the last applied sequence number and applies the difference to the last applied totals. A lost packet loses no motion, because the next packet contains it.
 3. Wi-Fi delivers packets in bursts. A small jitter buffer (default 1 frame, configurable 0 to 16 ms) collects deltas, and the input loop spreads them evenly over its ticks. This trades a few milliseconds of latency for even motion.
 4. The host applies its own acceleration curve and calls `SendInput` with relative motion. Windows "Enhance pointer precision" also affects relative input; the settings screen notes this.
 5. Clicks travel over TCP and carry the last UDP sequence number sent before them. The host applies a click only after that motion has been applied, so a click never lands at an old position.
@@ -198,11 +198,13 @@ sequenceDiagram
 
     H-->>A: mDNS announce _remotecontrol._tcp
     A->>H: TLS 1.3 connect (self signed certificates)
-    A->>H: pair request (device name)
-    H->>User: tray window shows 6 digit code
-    User->>A: enters code
-    A->>H: proof = HMAC(code, both certificate fingerprints)
-    H-->>A: accepted
+    A->>H: pair start, nonces exchanged in a fixed order
+    Note over A,H: both compute a 6 digit code from both certificates and nonces
+    H->>User: tray window shows code
+    A->>User: app shows code
+    User->>H: confirms match
+    User->>A: confirms match
+    H-->>A: paired
     Note over A,H: both store the other's certificate fingerprint
     A->>H: session start
     H-->>A: session id, random 256 bit UDP key
@@ -210,7 +212,7 @@ sequenceDiagram
 ```
 
 - The host announces itself via mDNS (`_remotecontrol._tcp`), using the zeroconf package.
-- Pairing: the host shows a 6 digit code in a tray window; the user enters it on the phone. The proof binds the code to both certificate fingerprints, so a device in the middle cannot pair with either side. Afterwards both sides pin the other's certificate.
+- Pairing: PC and phone show the same 6 digit code, the user confirms on both. The code is derived from both certificates and from nonces exchanged with a commitment, so a device in the middle cannot make the codes match and cannot test codes offline. Afterwards both sides pin the other's certificate. A typed code was rejected: without a PAKE, an attacker on the network could recover it offline from the proof.
 - TCP: TLS 1.3 only, mutual authentication with the pinned certificates. Connections with an unknown certificate are only accepted for pairing.
 - UDP: after login the host sends a random session key over TLS. Each packet is encrypted and authenticated with ChaCha20-Poly1305. The header (version, session id, sequence number) stays in clear and is authenticated as associated data. The nonce is built from direction and sequence number and is never reused; the key rotates on every reconnect and before the sequence counter overflows.
 - Replay: packets with a sequence number at or below the last applied one are dropped.
@@ -233,10 +235,10 @@ Pairing happens once per phone and PC. After that the connection sets itself up:
 
 | Channel | Format | Used for |
 | --- | --- | --- |
-| UDP | Fixed size binary packet (`struct`): clear header (version, session id, sequence), encrypted payload, 16 byte tag | Motion, scroll |
-| Control (TLS 1.3) | Frames: length, type byte, payload. JSON messages with a namespace, e.g. `monitors.layout` | Pairing, session, clicks, keys, commands, module messages |
-| Bulk (TLS 1.3) | Same framing, binary payloads | Thumbnails, files |
+| UDP | Fixed size binary packet: clear header (version, session id, sequence), encrypted running totals, 16 byte tag | Motion, scroll |
+| Control (TLS 1.3) | Frames: length, type byte, payload. JSON messages with a namespace, e.g. `pointer.button` | Pairing, session, clicks, keys, settings, module messages |
+| Bulk (TLS 1.3) | Same framing, binary payloads, second connection on the same port | Thumbnails, files |
 
 On connect both sides send protocol version and their module list with versions. Messages for unknown namespaces are ignored.
 
-The specification is `docs/PROTOCOL.md`, written alongside v0.1.0.
+Wire format and all messages: [PROTOCOL.md](PROTOCOL.md).
