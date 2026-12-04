@@ -4,7 +4,7 @@ Windows host for Remote Control. Python 3.12+ with uv, input path in Rust (PyO3,
 
 | Status |
 | --- |
-| Planned for v0.1.0 |
+| In development for v0.1.0 |
 
 ---
 
@@ -34,4 +34,14 @@ Rules for modules, threads and performance budgets: [docs/ARCHITECTURE.md](../do
 
 ## Development
 
-Instructions follow with the project setup.
+Requirements: [uv](https://docs.astral.sh/uv/), Rust via [rustup](https://rustup.rs/), on Windows the Visual Studio Build Tools with "Desktop development with C++".
+
+| Task | Command (in `host/`) |
+| --- | --- |
+| Install, build native module | `uv sync` |
+| Run | `uv run remote-control` |
+| Tests | `uv run pytest` |
+| Lint, format | `uv run ruff check .`, `uv run ruff format .` |
+| Rust lint, tests (in `native/`) | `cargo clippy --all-targets -- -D warnings`, `cargo test` |
+
+`uv sync` and `uv run` rebuild the native module automatically when files in `native/` change.
