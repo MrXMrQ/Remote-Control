@@ -47,3 +47,5 @@ Requirements: [uv](https://docs.astral.sh/uv/), Rust via [rustup](https://rustup
 | Mouse demo, moves the cursor in a circle | `uv run python tools/demo_motion.py` |
 
 `uv sync` and `uv run` rebuild the native module automatically when files in `native/` change.
+
+The host keeps its certificate, key and paired devices in `%APPDATA%\RemoteControl` (`RC_DATA_DIR` overrides it). Deleting the folder removes all pairings.
