@@ -35,7 +35,7 @@ sequenceDiagram
     participant A as App
     participant H as Host
 
-    A->>H: TLS 1.3 handshake, both present certificates
+    A->>H: TLS 1.3 handshake, app certificate only if paired
     A->>H: core.hello
     H-->>A: core.welcome (paired: true or false)
     opt not paired
@@ -69,10 +69,10 @@ A paired app looks for the instance whose `id` matches the pinned host `fp`, so 
 ## TLS
 
 - TLS 1.3 only. Older versions are rejected.
-- The host is the server, the app the client. Both present a certificate; the host requires a client certificate on every connection.
+- The host is the server, the app the client. The host always presents its certificate. The app presents its certificate once it is paired with this host; for pairing it connects without one and sends it in `pair.start`.
 - Certificates are self signed, ECDSA P-256, valid for 100 years. They are created on first start and never rotated, so the pairing survives updates.
-- Neither side validates a chain. Each side computes the peer `fp` and compares it with the pinned value.
-- A connection with an unknown peer `fp` is allowed only for `core.*` and `pair.*` messages.
+- Neither side validates a chain. Each side computes the peer `fp` and compares it with the pinned value. The host loads pinned app certificates as trust anchors, so an unknown app certificate fails the handshake. The app then connects without a certificate and gets `paired: false`.
+- A connection without a pinned app certificate is allowed only for `core.*` and `pair.*` messages.
 - `TCP_NODELAY` is set on both sides.
 
 ---
@@ -153,7 +153,7 @@ The client sends `core.hello` as the first message on every connection. The host
 | Field | Content |
 | --- | --- |
 | `protocol` | Protocol version, `1` |
-| `paired` | `true` if the app `fp` is pinned on the host |
+| `paired` | `true` if the app presented a pinned certificate |
 | `host` | `{"name": "DESKTOP-1", "host_version": "0.1.0"}` |
 | `modules` | Same format as in `core.hello` |
 
@@ -213,7 +213,7 @@ sequenceDiagram
 
 | Step | Message | Content |
 | --- | --- | --- |
-| 1 | `pair.start` (app → host) | `{"name": "Pixel 8"}` |
+| 1 | `pair.start` (app → host) | `{"name": "Pixel 8", "cert": app certificate in DER}` |
 | 2 | `pair.commit` (host → app) | `{"commit": C}`, `nh` is 32 random bytes |
 | 3 | `pair.nonce` (app → host) | `{"nonce": na}`, `na` is 32 random bytes |
 | 4 | `pair.reveal` (host → app) | `{"nonce": nh}` |
@@ -221,7 +221,7 @@ sequenceDiagram
 | 6 | `pair.done` (host → app) | After both confirmations; the connection is now paired |
 
 ```
-fp_h   host fp, fp_a app fp, both taken from the TLS handshake
+fp_h   host fp from the TLS handshake, fp_a fp of the cert in pair.start
 C      = SHA-256("rc-pair-commit-v1" || fp_h || fp_a || nh)
 digest = SHA-256("rc-pair-code-v1" || fp_h || fp_a || nh || na)
 code   = (first 4 bytes of digest as integer) mod 1000000, shown with 6 digits
@@ -231,8 +231,8 @@ code   = (first 4 bytes of digest as integer) mod 1000000, shown with 6 digits
 - The host sends `pair.reveal` only after it received `na`. The app sends `na` only after it received `C`.
 - Either side cancels with `pair.cancel` (`{"reason": "rejected" | "mismatch" | "timeout"}`). The user rejecting on either screen sends `rejected`.
 - The attempt times out 60 s after `pair.start`.
-- The host runs one pairing at a time (`pairing_busy`). After 3 failed attempts within 10 minutes it refuses pairing for 5 minutes (`pairing_rate_limited`).
-- After `pair.done` both sides store the peer `fp` and name. The connection continues with `session.start`.
+- The host runs one pairing at a time (`pairing_busy`). After 3 failed attempts within 10 minutes it refuses pairing for 5 minutes (`pairing_rate_limited`). A connection closed during pairing counts as failed.
+- After `pair.done` both sides store the peer `fp` and name. The connection continues with `session.start`; later connections present the app certificate.
 
 `pair.remove` (app → host, no `data`): the user removed the host in the app; the host deletes the pin. The host revokes a device from the tray by deleting the pin and sending `core.bye` with `revoked`.
 

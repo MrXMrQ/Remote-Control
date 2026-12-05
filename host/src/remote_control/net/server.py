@@ -46,6 +46,7 @@ class Connection:
         self.device: dict[str, Any] = {}
         self.modules: dict[str, int] = {}
         self.closed = asyncio.Event()
+        self.on_close: list[Callable[[], None]] = []
         self._last_sent = time.monotonic()
         self._next_id = 1
         peer = writer.get_extra_info("peername")
@@ -79,6 +80,11 @@ class Connection:
             if reason:
                 await self.send(Message("core.bye", {"reason": reason}))
         self.closed.set()
+        for callback in self.on_close:
+            try:
+                callback()
+            except Exception:
+                log.exception("close callback failed")
         self.writer.close()
         with contextlib.suppress(OSError, ssl.SSLError):
             await self.writer.wait_closed()

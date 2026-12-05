@@ -213,7 +213,7 @@ sequenceDiagram
 
 - The host announces itself via mDNS (`_remotecontrol._tcp`), using the zeroconf package.
 - Pairing: PC and phone show the same 6 digit code, the user confirms on both. The code is derived from both certificates and from nonces exchanged with a commitment, so a device in the middle cannot make the codes match and cannot test codes offline. Afterwards both sides pin the other's certificate. A typed code was rejected: without a PAKE, an attacker on the network could recover it offline from the proof.
-- TCP: TLS 1.3 only, mutual authentication with the pinned certificates. Connections with an unknown certificate are only accepted for pairing.
+- TCP: TLS 1.3 only, mutual authentication with the pinned certificates. For pairing the app connects without a certificate and sends it in the first pairing message; such connections are only accepted for pairing.
 - UDP: after login the host sends a random session key over TLS. Each packet is encrypted and authenticated with ChaCha20-Poly1305. The header (version, session id, sequence number) stays in clear and is authenticated as associated data. The nonce is built from direction and sequence number and is never reused; the key rotates on every reconnect and before the sequence counter overflows.
 - Replay: packets with a sequence number at or below the last applied one are dropped.
 - Keys at rest: the host's private key is protected with DPAPI, the app's private key lives in the Android Keystore.
