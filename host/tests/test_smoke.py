@@ -7,4 +7,4 @@ def test_native_version_matches_package() -> None:
 
 
 def test_main_exits_cleanly() -> None:
-    assert main() == 0
+    assert main(["--check"]) == 0
