@@ -171,12 +171,20 @@ impl PyEngine {
     }
 
     /// Pointer settings, ranges as in `pointer.settings`.
-    #[pyo3(signature = (sensitivity = 1.0, scroll_speed = 1.0, natural_scroll = true))]
-    fn configure(&self, sensitivity: f32, scroll_speed: f32, natural_scroll: bool) -> PyResult<()> {
+    #[pyo3(signature = (sensitivity = 1.0, acceleration = 1.0, scroll_speed = 1.0, natural_scroll = true))]
+    fn configure(
+        &self,
+        sensitivity: f32,
+        acceleration: f32,
+        scroll_speed: f32,
+        natural_scroll: bool,
+    ) -> PyResult<()> {
         check_range("sensitivity", sensitivity, 0.1, 5.0)?;
+        check_range("acceleration", acceleration, 0.0, 3.0)?;
         check_range("scroll_speed", scroll_speed, 0.1, 5.0)?;
         self.inner.send(Command::Configure(Config {
             sensitivity,
+            acceleration,
             scroll_speed,
             natural_scroll,
         }));

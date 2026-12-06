@@ -56,6 +56,8 @@ def test_rejects_invalid_arguments(engine: Engine) -> None:
     with pytest.raises(ValueError):
         engine.configure(sensitivity=10)
     with pytest.raises(ValueError):
+        engine.configure(acceleration=4)
+    with pytest.raises(ValueError):
         engine.key("NotAKey", "press")
     with pytest.raises(ValueError):
         engine.key("KeyA", "click")
