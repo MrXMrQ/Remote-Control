@@ -7,6 +7,8 @@ import logging
 
 from remote_control import __version__, rc_input
 from remote_control.core.paths import data_dir
+from remote_control.input.pointer import SETTINGS_FILE, Pointer
+from remote_control.modules.keyboard import Keyboard
 from remote_control.net import identity
 from remote_control.net.discovery import Announcer
 from remote_control.net.pairing import Pairing
@@ -40,6 +42,8 @@ async def serve(port: int) -> None:
     server = ControlServer(host_identity, pins, port=port)
     Pairing(server, confirm_in_console)
     Sessions(server, engine)
+    Pointer(server, engine, directory / SETTINGS_FILE)
+    Keyboard(server, engine)
     await server.start()
     log.info("Listening on port %d, host fingerprint %s", server.port, host_identity.fp.hex())
     announcer = Announcer(host_identity.fp, server.port, engine.port)

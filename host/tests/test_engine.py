@@ -55,3 +55,17 @@ def test_rejects_invalid_arguments(engine: Engine) -> None:
         engine.button("back", "click")
     with pytest.raises(ValueError):
         engine.configure(sensitivity=10)
+    with pytest.raises(ValueError):
+        engine.key("NotAKey", "press")
+    with pytest.raises(ValueError):
+        engine.key("KeyA", "click")
+    with pytest.raises(ValueError):
+        engine.combo([])
+    with pytest.raises(ValueError):
+        engine.text("x" * 4097)
+
+
+def test_accepts_keyboard_input(engine: Engine) -> None:
+    engine.key("KeyA", "press")
+    engine.combo(["ControlLeft", "KeyC"])
+    engine.text("Hallo ä")

@@ -13,6 +13,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use crate::keys::Key;
 use crate::packet::{self, Cipher, PacketError};
 use crate::sink::{Button, InputSink};
 use crate::tracker::{Config, Tracker};
@@ -24,11 +25,22 @@ const OLD_SESSION_GRACE: Duration = Duration::from_secs(1);
 /// Upper bound for how long the thread sleeps without packets or commands.
 const IDLE_TICK: Duration = Duration::from_millis(10);
 
+/// Down, up, or both at once (click, key press).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonAction {
     Down,
     Up,
     Click,
+}
+
+/// Input from the control channel. Applied in the order it was sent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    Button(Button, ButtonAction),
+    Key(Key, ButtonAction),
+    /// Presses keys in order and releases them in reverse order.
+    Combo(Vec<Key>),
+    Text(String),
 }
 
 pub enum Command {
@@ -37,9 +49,9 @@ pub enum Command {
         key: [u8; 32],
     },
     EndSession,
-    Button {
-        button: Button,
-        action: ButtonAction,
+    /// `after` is the motion packet the action waits for, 0 for none.
+    Input {
+        action: Action,
         after: u32,
     },
     Configure(Config),
@@ -163,9 +175,8 @@ struct Session {
     tracker: Tracker,
 }
 
-struct PendingButton {
-    button: Button,
-    action: ButtonAction,
+struct Pending {
+    action: Action,
     after: u32,
     since: Instant,
 }
@@ -176,8 +187,9 @@ struct Worker {
     config: Config,
     session: Option<Session>,
     previous: Option<(Session, Instant)>,
-    pending: VecDeque<PendingButton>,
+    pending: VecDeque<Pending>,
     held: [bool; 3],
+    held_keys: Vec<Key>,
 }
 
 impl Worker {
@@ -190,6 +202,7 @@ impl Worker {
             previous: None,
             pending: VecDeque::new(),
             held: [false; 3],
+            held_keys: Vec::new(),
         }
     }
 
@@ -233,17 +246,13 @@ impl Worker {
                 self.pending.clear();
                 self.release_all();
             }
-            Command::Button {
-                button,
-                action,
-                after,
-            } => {
-                self.pending.push_back(PendingButton {
-                    button,
+            Command::Input { action, after } => {
+                self.pending.push_back(Pending {
                     action,
                     after,
                     since: Instant::now(),
                 });
+                self.flush_buttons(Instant::now());
             }
             Command::Configure(config) => self.config = config,
             Command::Stop => return false,
@@ -289,23 +298,42 @@ impl Worker {
         bump(&self.stats.applied);
     }
 
-    /// Applies buttons in order, each once its motion packet arrived or it waited long enough.
+    /// Applies actions in order, each once its motion packet arrived or it waited long enough.
+    /// An action never overtakes an earlier one, so modifiers and clicks stay in order.
     fn flush_buttons(&mut self, now: Instant) {
         let applied = self.session.as_ref().map_or(0, |s| s.tracker.last_seq());
         while let Some(next) = self.pending.front() {
             if next.after > applied && now.duration_since(next.since) < BUTTON_WAIT {
                 break;
             }
-            let PendingButton { button, action, .. } =
-                self.pending.pop_front().expect("front exists");
-            match action {
-                ButtonAction::Down => self.set_button(button, true),
-                ButtonAction::Up => self.set_button(button, false),
-                ButtonAction::Click => {
-                    self.set_button(button, true);
-                    self.set_button(button, false);
+            let Pending { action, .. } = self.pending.pop_front().expect("front exists");
+            self.apply(action);
+        }
+    }
+
+    fn apply(&mut self, action: Action) {
+        match action {
+            Action::Button(button, ButtonAction::Down) => self.set_button(button, true),
+            Action::Button(button, ButtonAction::Up) => self.set_button(button, false),
+            Action::Button(button, ButtonAction::Click) => {
+                self.set_button(button, true);
+                self.set_button(button, false);
+            }
+            Action::Key(key, ButtonAction::Down) => self.set_key(key, true),
+            Action::Key(key, ButtonAction::Up) => self.set_key(key, false),
+            Action::Key(key, ButtonAction::Click) => {
+                self.set_key(key, true);
+                self.set_key(key, false);
+            }
+            Action::Combo(keys) => {
+                for &key in &keys {
+                    self.set_key(key, true);
+                }
+                for &key in keys.iter().rev() {
+                    self.set_key(key, false);
                 }
             }
+            Action::Text(text) => self.sink.text(&text),
         }
     }
 
@@ -314,12 +342,23 @@ impl Worker {
         self.sink.button(button, down);
     }
 
-    /// Releases held buttons, so a lost connection never leaves one pressed.
+    fn set_key(&mut self, key: Key, down: bool) {
+        self.held_keys.retain(|&held| held != key);
+        if down {
+            self.held_keys.push(key);
+        }
+        self.sink.key(key, down);
+    }
+
+    /// Releases held buttons and keys, so a lost connection never leaves one pressed.
     fn release_all(&mut self) {
         for button in Button::ALL {
             if self.held[button.index()] {
                 self.set_button(button, false);
             }
+        }
+        while let Some(key) = self.held_keys.pop() {
+            self.sink.key(key, false);
         }
     }
 }
@@ -349,6 +388,8 @@ mod tests {
         Move(i32, i32),
         Wheel(i32, i32),
         Button(Button, bool),
+        Key(u16, bool),
+        Text(String),
     }
 
     #[derive(Clone, Default)]
@@ -366,6 +407,26 @@ mod tests {
         }
         fn button(&mut self, button: Button, down: bool) {
             self.0.lock().unwrap().push(Event::Button(button, down));
+        }
+        fn key(&mut self, key: Key, down: bool) {
+            self.0.lock().unwrap().push(Event::Key(key.scan, down));
+        }
+        fn text(&mut self, text: &str) {
+            self.0.lock().unwrap().push(Event::Text(text.into()));
+        }
+    }
+
+    fn button(button: Button, action: ButtonAction, after: u32) -> Command {
+        Command::Input {
+            action: Action::Button(button, action),
+            after,
+        }
+    }
+
+    fn key(code: &str, action: ButtonAction) -> Command {
+        Command::Input {
+            action: Action::Key(crate::keys::lookup(code).unwrap(), action),
+            after: 0,
         }
     }
 
@@ -461,11 +522,7 @@ mod tests {
     #[test]
     fn click_waits_for_its_motion() {
         let h = Harness::new();
-        h.engine.send(Command::Button {
-            button: Button::Left,
-            action: ButtonAction::Click,
-            after: 1,
-        });
+        h.engine.send(button(Button::Left, ButtonAction::Click, 1));
         thread::sleep(Duration::from_millis(5));
         h.send(1, 1, 10);
         let events = h.wait_for(|e| e.len() >= 3);
@@ -482,11 +539,7 @@ mod tests {
     #[test]
     fn click_is_applied_when_motion_is_lost() {
         let h = Harness::new();
-        h.engine.send(Command::Button {
-            button: Button::Right,
-            action: ButtonAction::Click,
-            after: 9,
-        });
+        h.engine.send(button(Button::Right, ButtonAction::Click, 9));
         let events = h.wait_for(|e| e.len() >= 2);
         assert_eq!(
             events,
@@ -500,18 +553,17 @@ mod tests {
     #[test]
     fn ending_session_releases_held_buttons() {
         let h = Harness::new();
-        h.engine.send(Command::Button {
-            button: Button::Left,
-            action: ButtonAction::Down,
-            after: 0,
-        });
+        h.engine.send(button(Button::Left, ButtonAction::Down, 0));
+        h.engine.send(key("ShiftLeft", ButtonAction::Down));
         h.engine.send(Command::EndSession);
-        let events = h.wait_for(|e| e.len() >= 2);
+        let events = h.wait_for(|e| e.len() >= 4);
         assert_eq!(
             events,
             vec![
                 Event::Button(Button::Left, true),
-                Event::Button(Button::Left, false)
+                Event::Key(0x2A, true),
+                Event::Button(Button::Left, false),
+                Event::Key(0x2A, false),
             ]
         );
         h.send(1, 1, 10);
@@ -526,5 +578,52 @@ mod tests {
         h.send(2, 1, 10);
         let events = h.wait_for(|e| e.len() >= 2);
         assert_eq!(events.len(), 2);
+    }
+
+    #[test]
+    fn modifier_waits_for_click_before_it() {
+        let h = Harness::new();
+        // Ctrl + click: the click waits for motion 1, the key release must not overtake it.
+        h.engine.send(key("ControlLeft", ButtonAction::Down));
+        h.engine.send(button(Button::Left, ButtonAction::Click, 1));
+        h.engine.send(key("ControlLeft", ButtonAction::Up));
+        thread::sleep(Duration::from_millis(5));
+        h.send(1, 1, 10);
+        let events = h.wait_for(|e| e.len() >= 5);
+        assert_eq!(
+            events,
+            vec![
+                Event::Key(0x1D, true),
+                Event::Move(15, 0),
+                Event::Button(Button::Left, true),
+                Event::Button(Button::Left, false),
+                Event::Key(0x1D, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn combo_releases_in_reverse_and_text_passes_through() {
+        let h = Harness::new();
+        let keys = ["ControlLeft", "KeyC"].map(|c| crate::keys::lookup(c).unwrap());
+        h.engine.send(Command::Input {
+            action: Action::Combo(keys.to_vec()),
+            after: 0,
+        });
+        h.engine.send(Command::Input {
+            action: Action::Text("Hallo ä".into()),
+            after: 0,
+        });
+        let events = h.wait_for(|e| e.len() >= 5);
+        assert_eq!(
+            events,
+            vec![
+                Event::Key(0x1D, true),
+                Event::Key(0x2E, true),
+                Event::Key(0x2E, false),
+                Event::Key(0x1D, false),
+                Event::Text("Hallo ä".into()),
+            ]
+        );
     }
 }

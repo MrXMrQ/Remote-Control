@@ -5,6 +5,7 @@
 //! wire format in `docs/PROTOCOL.md`.
 
 pub mod engine;
+pub mod keys;
 pub mod packet;
 pub mod sink;
 pub mod tracker;
@@ -15,7 +16,8 @@ use std::net::{IpAddr, SocketAddr};
 use pyo3::exceptions::{PyOSError, PyValueError};
 use pyo3::prelude::*;
 
-use engine::{ButtonAction, Command, Engine};
+use engine::{Action, ButtonAction, Command, Engine};
+use keys::Key;
 use packet::{Cipher, Motion};
 use sink::{Button, NullSink, system_sink};
 use tracker::Config;
@@ -33,6 +35,24 @@ fn key_from(key: &[u8]) -> PyResult<[u8; 32]> {
     key.try_into()
         .map_err(|_| PyValueError::new_err("key must be 32 bytes"))
 }
+
+fn parse_action(action: &str, press: &str) -> PyResult<ButtonAction> {
+    match action {
+        "down" => Ok(ButtonAction::Down),
+        "up" => Ok(ButtonAction::Up),
+        a if a == press => Ok(ButtonAction::Click),
+        _ => Err(PyValueError::new_err(format!(
+            "action must be down, up or {press}"
+        ))),
+    }
+}
+
+fn parse_key(code: &str) -> PyResult<Key> {
+    keys::lookup(code).ok_or_else(|| PyValueError::new_err(format!("unknown key code {code}")))
+}
+
+/// Longest text accepted by `keyboard.text`, in characters.
+const MAX_TEXT: usize = 4096;
 
 fn check_range(name: &str, value: f32, min: f32, max: f32) -> PyResult<()> {
     if (min..=max).contains(&value) {
@@ -105,16 +125,47 @@ impl PyEngine {
                 ));
             }
         };
-        let action = match action {
-            "down" => ButtonAction::Down,
-            "up" => ButtonAction::Up,
-            "click" => ButtonAction::Click,
-            _ => return Err(PyValueError::new_err("action must be down, up or click")),
-        };
-        self.inner.send(Command::Button {
-            button,
-            action,
+        let action = parse_action(action, "click")?;
+        self.inner.send(Command::Input {
+            action: Action::Button(button, action),
             after,
+        });
+        Ok(())
+    }
+
+    /// Single key by `KeyboardEvent.code` (`keyboard.key`). Action `down`, `up` or `press`.
+    fn key(&self, code: &str, action: &str) -> PyResult<()> {
+        let action = Action::Key(parse_key(code)?, parse_action(action, "press")?);
+        self.inner.send(Command::Input { action, after: 0 });
+        Ok(())
+    }
+
+    /// Presses keys in order and releases them in reverse order (`keyboard.combo`).
+    fn combo(&self, codes: Vec<String>) -> PyResult<()> {
+        if codes.is_empty() {
+            return Err(PyValueError::new_err("combo needs at least one key"));
+        }
+        let keys = codes
+            .iter()
+            .map(|c| parse_key(c))
+            .collect::<PyResult<Vec<_>>>()?;
+        self.inner.send(Command::Input {
+            action: Action::Combo(keys),
+            after: 0,
+        });
+        Ok(())
+    }
+
+    /// Types text as Unicode input (`keyboard.text`).
+    fn text(&self, text: String) -> PyResult<()> {
+        if text.chars().count() > MAX_TEXT {
+            return Err(PyValueError::new_err(format!(
+                "text is longer than {MAX_TEXT} characters"
+            )));
+        }
+        self.inner.send(Command::Input {
+            action: Action::Text(text),
+            after: 0,
         });
         Ok(())
     }
