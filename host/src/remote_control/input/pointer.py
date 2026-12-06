@@ -18,7 +18,9 @@ ACTIONS = ("down", "up", "click")
 
 class PointerEngine(Protocol):
     def button(self, button: str, action: str, after: int = 0) -> None: ...
-    def configure(self, sensitivity: float, scroll_speed: float, natural_scroll: bool) -> None: ...
+    def configure(
+        self, sensitivity: float, acceleration: float, scroll_speed: float, natural_scroll: bool
+    ) -> None: ...
 
 
 @dataclass
@@ -63,8 +65,8 @@ def validate(changes: dict[str, Any]) -> dict[str, Any]:
 class Pointer:
     """Handles the `pointer` namespace. Settings live on the host and survive restarts.
 
-    `acceleration` and `jitter_buffer_ms` are stored and announced already; the engine
-    applies them once the acceleration curve and jitter buffer exist.
+    `jitter_buffer_ms` is stored and announced already; the engine applies it once the
+    jitter buffer exists.
     """
 
     def __init__(self, server: ControlServer, engine: PointerEngine, settings_path: Path) -> None:
@@ -111,7 +113,7 @@ class Pointer:
 
     def _apply(self) -> None:
         s = self.settings
-        self._engine.configure(s.sensitivity, s.scroll_speed, s.natural_scroll)
+        self._engine.configure(s.sensitivity, s.acceleration, s.scroll_speed, s.natural_scroll)
 
     def _load(self) -> PointerSettings:
         try:

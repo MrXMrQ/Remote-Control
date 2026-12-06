@@ -17,8 +17,10 @@ class RecordingEngine:
     def button(self, button: str, action: str, after: int = 0) -> None:
         self.calls.append(("button", (button, action, after)))
 
-    def configure(self, sensitivity: float, scroll_speed: float, natural_scroll: bool) -> None:
-        self.calls.append(("configure", (sensitivity, scroll_speed, natural_scroll)))
+    def configure(
+        self, sensitivity: float, acceleration: float, scroll_speed: float, natural_scroll: bool
+    ) -> None:
+        self.calls.append(("configure", (sensitivity, acceleration, scroll_speed, natural_scroll)))
 
     def key(self, code: str, action: str) -> None:
         if code == "Nope":
@@ -75,7 +77,7 @@ async def test_settings_are_validated_saved_and_sent(
     assert (reply.type, reply.re) == ("pointer.settings", 2)
     assert reply.data["sensitivity"] == 2.0
     assert reply.data["scroll_speed"] == 1.0
-    assert engine.calls[-1] == ("configure", (2.0, 1.0, False))
+    assert engine.calls[-1] == ("configure", (2.0, 1.0, 1.0, False))
     assert json.loads(path.read_text())["natural_scroll"] is False
 
     restarted = Pointer(server, RecordingEngine(), path)
