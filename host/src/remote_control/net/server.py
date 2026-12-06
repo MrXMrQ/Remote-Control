@@ -149,6 +149,10 @@ class ControlServer:
         if self._server:
             await self._server.wait_closed()
 
+    def paired(self) -> list[Connection]:
+        """Open connections of paired devices, one per device."""
+        return list(self._by_device.values())
+
     def pin(self, conn: Connection, cert_der: bytes, name: str) -> Pin:
         """Pins a device after pairing. The connection counts as paired from now on."""
         pin = self.pins.add(cert_der, name)
