@@ -1,0 +1,3 @@
+# Windows scripts need CRLF
+*.bat text eol=crlf
+*.jar binary
