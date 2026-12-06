@@ -1,5 +1,7 @@
 //! Where input ends up: `SendInput` on Windows, nothing in dry runs and tests.
 
+use crate::keys::Key;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {
     Left,
@@ -21,6 +23,9 @@ pub trait InputSink: Send {
     /// Wheel deltas, 120 per notch. Positive is up and right.
     fn wheel(&mut self, vertical: i32, horizontal: i32);
     fn button(&mut self, button: Button, down: bool);
+    fn key(&mut self, key: Key, down: bool);
+    /// Types text as Unicode input, independent of the keyboard layout. `\n` presses Enter.
+    fn text(&mut self, text: &str);
 }
 
 /// Discards all input. Used for dry runs and on platforms without `SendInput`.
@@ -30,6 +35,8 @@ impl InputSink for NullSink {
     fn move_by(&mut self, _dx: i32, _dy: i32) {}
     fn wheel(&mut self, _vertical: i32, _horizontal: i32) {}
     fn button(&mut self, _button: Button, _down: bool) {}
+    fn key(&mut self, _key: Key, _down: bool) {}
+    fn text(&mut self, _text: &str) {}
 }
 
 #[cfg(windows)]
@@ -50,10 +57,13 @@ pub fn system_sink() -> Box<dyn InputSink> {
 #[cfg(windows)]
 mod windows {
     use super::{Button, InputSink};
+    use crate::keys::{ENTER, Key};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        INPUT, INPUT_0, INPUT_MOUSE, MOUSE_EVENT_FLAGS, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN,
-        MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE,
-        MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput,
+        INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT,
+        KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, KEYEVENTF_UNICODE,
+        MOUSE_EVENT_FLAGS, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
+        MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN,
+        MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput,
     };
 
     /// Injects input with `SendInput`. Relative motion is affected by the
@@ -75,6 +85,32 @@ mod windows {
                 },
             },
         }
+    }
+
+    fn keyboard(scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: 0,
+                    wScan: scan,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        }
+    }
+
+    fn scan_key(key: Key, down: bool) -> INPUT {
+        let mut flags = KEYEVENTF_SCANCODE;
+        if key.extended {
+            flags |= KEYEVENTF_EXTENDEDKEY;
+        }
+        if !down {
+            flags |= KEYEVENTF_KEYUP;
+        }
+        keyboard(key.scan, flags)
     }
 
     fn send(inputs: &[INPUT]) {
@@ -116,6 +152,29 @@ mod windows {
                 (Button::Middle, false) => MOUSEEVENTF_MIDDLEUP,
             };
             send(&[mouse(flags, 0, 0, 0)]);
+        }
+
+        fn key(&mut self, key: Key, down: bool) {
+            send(&[scan_key(key, down)]);
+        }
+
+        fn text(&mut self, text: &str) {
+            // One SendInput call, so no other input lands in the middle of the text.
+            let mut inputs = Vec::with_capacity(text.len() * 2);
+            for c in text.chars() {
+                match c {
+                    '\r' => {}
+                    '\n' => inputs.extend([scan_key(ENTER, true), scan_key(ENTER, false)]),
+                    _ => {
+                        let mut units = [0u16; 2];
+                        for &unit in c.encode_utf16(&mut units).iter() {
+                            inputs.push(keyboard(unit, KEYEVENTF_UNICODE));
+                            inputs.push(keyboard(unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
+                        }
+                    }
+                }
+            }
+            send(&inputs);
         }
     }
 }
