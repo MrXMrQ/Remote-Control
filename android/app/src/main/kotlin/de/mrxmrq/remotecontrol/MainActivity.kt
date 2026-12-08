@@ -1,47 +1,40 @@
 package de.mrxmrq.remotecontrol
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
-import de.mrxmrq.remotecontrol.core.protocol.Protocol
+import de.mrxmrq.remotecontrol.core.network.discovery.DiscoveredHost
+import de.mrxmrq.remotecontrol.core.network.discovery.NsdHostDiscovery
 import de.mrxmrq.remotecontrol.core.ui.RemoteControlTheme
+import de.mrxmrq.remotecontrol.feature.discovery.DiscoveryRoute
 
 class MainActivity : ComponentActivity() {
+    private val discovery by lazy { NsdHostDiscovery(applicationContext) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             RemoteControlTheme {
                 Scaffold { padding ->
-                    Box(
-                        modifier = Modifier.fillMaxSize().padding(padding),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        StartScreen()
-                    }
+                    DiscoveryRoute(
+                        discovery = discovery,
+                        onHostSelected = ::onHostSelected,
+                        modifier = Modifier.padding(padding)
+                    )
                 }
             }
         }
     }
-}
 
-@Composable
-private fun StartScreen() {
-    Text("Remote Control · protocol v${Protocol.VERSION}")
-}
-
-@Preview
-@Composable
-private fun StartScreenPreview() {
-    RemoteControlTheme { StartScreen() }
+    // Pairing replaces this.
+    private fun onHostSelected(host: DiscoveredHost) {
+        val address = host.addresses.first().hostAddress
+        Toast.makeText(this, "${host.name} · $address:${host.tcpPort}", Toast.LENGTH_SHORT).show()
+    }
 }

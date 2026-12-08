@@ -4,7 +4,7 @@ Android app for Remote Control. Kotlin, Jetpack Compose with Material 3, min SDK
 
 | Status |
 | --- |
-| Project set up, features follow in v0.1.0 |
+| Finds PCs in the local network (mDNS). Pairing and control follow in v0.1.0 |
 
 ---
 
