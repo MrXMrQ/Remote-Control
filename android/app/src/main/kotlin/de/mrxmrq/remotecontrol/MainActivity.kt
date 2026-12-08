@@ -1,20 +1,24 @@
 package de.mrxmrq.remotecontrol
 
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import de.mrxmrq.remotecontrol.core.network.discovery.DiscoveredHost
-import de.mrxmrq.remotecontrol.core.network.discovery.NsdHostDiscovery
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import de.mrxmrq.remotecontrol.core.network.connection.ConnectionState
 import de.mrxmrq.remotecontrol.core.ui.RemoteControlTheme
 import de.mrxmrq.remotecontrol.feature.discovery.DiscoveryRoute
+import de.mrxmrq.remotecontrol.feature.pairing.ConnectionScreen
+import de.mrxmrq.remotecontrol.feature.pairing.ConnectionStatus
+import de.mrxmrq.remotecontrol.feature.pairing.PairingScreen
 
 class MainActivity : ComponentActivity() {
-    private val discovery by lazy { NsdHostDiscovery(applicationContext) }
+    private val app get() = application as RemoteControlApp
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -22,19 +26,66 @@ class MainActivity : ComponentActivity() {
         setContent {
             RemoteControlTheme {
                 Scaffold { padding ->
-                    DiscoveryRoute(
-                        discovery = discovery,
-                        onHostSelected = ::onHostSelected,
-                        modifier = Modifier.padding(padding)
-                    )
+                    AppContent(app, Modifier.padding(padding))
                 }
             }
         }
     }
 
-    // Pairing replaces this.
-    private fun onHostSelected(host: DiscoveredHost) {
-        val address = host.addresses.first().hostAddress
-        Toast.makeText(this, "${host.name} · $address:${host.tcpPort}", Toast.LENGTH_SHORT).show()
+    override fun onStart() {
+        super.onStart()
+        app.connector.start()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Until the connection runs in the background (#39), it only lives while the app is visible.
+        app.connector.stop()
+    }
+}
+
+@Composable
+private fun AppContent(app: RemoteControlApp, modifier: Modifier = Modifier) {
+    val connector = app.connector
+    val state by connector.state.collectAsStateWithLifecycle()
+    when (val current = state) {
+        ConnectionState.Idle -> DiscoveryRoute(
+            discovery = app.discovery,
+            onHostSelected = connector::pair,
+            modifier = modifier
+        )
+
+        is ConnectionState.Pairing -> PairingScreen(
+            hostName = current.hostName,
+            step = current.step,
+            onConfirm = connector::confirmCode,
+            onReject = connector::rejectCode,
+            onBack = connector::dismiss,
+            modifier = modifier
+        )
+
+        is ConnectionState.Searching ->
+            ConnectionScreen(
+                current.hostName,
+                ConnectionStatus.Searching,
+                connector::unpair,
+                modifier
+            )
+
+        is ConnectionState.Connecting ->
+            ConnectionScreen(
+                current.hostName,
+                ConnectionStatus.Connecting,
+                connector::unpair,
+                modifier
+            )
+
+        is ConnectionState.Connected ->
+            ConnectionScreen(
+                current.host.name,
+                ConnectionStatus.Connected,
+                connector::unpair,
+                modifier
+            )
     }
 }

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pairing_title">Pair with %1$s</string>
+    <string name="pairing_connecting">Connecting…</string>
+    <string name="pairing_compare">Check that the PC shows the same code.</string>
+    <string name="pairing_confirm">Codes match</string>
+    <string name="pairing_reject">Cancel</string>
+    <string name="pairing_waiting_for_pc">Now confirm on the PC.</string>
+    <string name="pairing_back">Back</string>
+    <string name="pairing_failed_rejected">Pairing was cancelled.</string>
+    <string name="pairing_failed_mismatch">The PC sent invalid pairing data. Someone may be listening in on this network.</string>
+    <string name="pairing_failed_timeout">Pairing took too long. Try again.</string>
+    <string name="pairing_failed_busy">Another phone is pairing with this PC right now.</string>
+    <string name="pairing_failed_rate_limited">Too many failed attempts. Try again in 5 minutes.</string>
+    <string name="pairing_failed_connection">Could not reach the PC. Check that Remote Control runs on the PC.</string>
+    <string name="pairing_failed_other">Pairing failed. Try again.</string>
+    <string name="connection_searching">Looking for %1$s…</string>
+    <string name="connection_connecting">Connecting to %1$s…</string>
+    <string name="connection_connected">Connected to %1$s</string>
+    <string name="connection_unpair">Remove pairing</string>
+</resources>
