@@ -16,5 +16,6 @@ dependencies {
     implementation(projects.core.crypto)
     implementation(projects.core.data)
     implementation(projects.core.ui)
+    implementation(projects.feature.discovery)
     implementation(libs.androidx.activity.compose)
 }

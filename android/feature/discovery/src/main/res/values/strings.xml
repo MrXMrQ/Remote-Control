@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="discovery_title">Find your PC</string>
+    <string name="discovery_searching">Searching the local network…</string>
+    <string name="discovery_nothing_found">No PC found. Make sure Remote Control runs on the PC and both devices are in the same Wi-Fi.</string>
+    <string name="discovery_incompatible">Different app version, update needed</string>
+    <string name="discovery_permission">Remote Control needs access to the local network to find your PC.</string>
+    <string name="discovery_permission_grant">Allow</string>
+</resources>
