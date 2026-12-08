@@ -1,10 +1,10 @@
 # Android app
 
-Android app for Remote Control. Kotlin, Jetpack Compose with Material 3, min SDK 28. Application id `de.mrxmrq.remotecontrol`.
+Android app for Remote Control. Kotlin, Jetpack Compose with Material 3, min SDK 29 (Android 10). Application id `de.mrxmrq.remotecontrol`.
 
 | Status |
 | --- |
-| Finds PCs in the local network (mDNS). Pairing and control follow in v0.1.0 |
+| Finds PCs (mDNS), pairs once with a 6 digit code, then connects automatically. Control follows in v0.1.0 |
 
 ---
 

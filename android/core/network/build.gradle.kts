@@ -3,6 +3,8 @@ plugins {
 }
 
 dependencies {
-    implementation(projects.core.protocol)
+    api(projects.core.protocol)
+    api(projects.core.crypto)
+    api(projects.core.data)
     api(libs.kotlinx.coroutines.android)
 }

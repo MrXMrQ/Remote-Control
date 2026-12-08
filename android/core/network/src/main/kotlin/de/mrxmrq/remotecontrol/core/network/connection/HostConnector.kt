@@ -1,0 +1,274 @@
+package de.mrxmrq.remotecontrol.core.network.connection
+
+import android.util.Log
+import de.mrxmrq.remotecontrol.core.crypto.DeviceIdentity
+import de.mrxmrq.remotecontrol.core.crypto.hexToBytes
+import de.mrxmrq.remotecontrol.core.data.PairedHost
+import de.mrxmrq.remotecontrol.core.data.PairedHostStore
+import de.mrxmrq.remotecontrol.core.network.control.CertificateRejectedException
+import de.mrxmrq.remotecontrol.core.network.control.ConnectionClosedException
+import de.mrxmrq.remotecontrol.core.network.control.ControlConnection
+import de.mrxmrq.remotecontrol.core.network.control.DeviceInfo
+import de.mrxmrq.remotecontrol.core.network.discovery.DiscoveredHost
+import de.mrxmrq.remotecontrol.core.network.discovery.HostDiscovery
+import de.mrxmrq.remotecontrol.core.network.pairing.PairingClient
+import de.mrxmrq.remotecontrol.core.network.pairing.PairingError
+import de.mrxmrq.remotecontrol.core.network.pairing.PairingState
+import de.mrxmrq.remotecontrol.core.protocol.ProtocolError
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+sealed interface ConnectionState {
+    /** No paired host: the user picks a PC to pair with. */
+    data object Idle : ConnectionState
+
+    /** Waiting for a paired host to show up in the network. */
+    data class Searching(val hostName: String) : ConnectionState
+
+    data class Connecting(val hostName: String) : ConnectionState
+
+    data class Pairing(val hostName: String, val step: PairingState) : ConnectionState
+
+    data class Connected(val host: PairedHost, val connection: ControlConnection) : ConnectionState
+}
+
+/**
+ * Keeps the app connected to a paired host: pair once, then connect automatically
+ * whenever a paired host shows up in the network.
+ *
+ * All functions must be called on [scope]'s thread (the main thread in the app).
+ */
+class HostConnector(
+    private val discovery: HostDiscovery,
+    private val pairedHosts: PairedHostStore,
+    private val identity: () -> DeviceIdentity,
+    private val device: DeviceInfo,
+    private val scope: CoroutineScope
+) {
+    private val mutableState = MutableStateFlow(initialState())
+    val state: StateFlow<ConnectionState> = mutableState.asStateFlow()
+
+    private var job: Job? = null
+    private var pairing: PairingClient? = null
+
+    /** Starts connecting to paired hosts. Called when the app becomes visible. */
+    fun start() {
+        if (job?.isActive != true) switchTo { autoConnect() }
+    }
+
+    /** Disconnects. Called when the app is no longer visible. A running pairing continues. */
+    fun stop() {
+        if (state.value is ConnectionState.Pairing) return
+        switchTo(null)
+        mutableState.value = initialState()
+    }
+
+    /** Pairs with [host], then stays connected to it. */
+    fun pair(host: DiscoveredHost) = switchTo {
+        mutableState.value = ConnectionState.Pairing(host.name, PairingState.Starting)
+        val connection = try {
+            ControlConnection.open(host.addresses, host.tcpPort, host.id.hexToBytes(), null, device)
+        } catch (e: IOException) {
+            Log.w(TAG, "Connecting to ${host.name} failed", e)
+            mutableState.value =
+                ConnectionState.Pairing(host.name, PairingState.Failed(PairingError.ConnectionLost))
+            return@switchTo
+        } catch (e: ProtocolError) {
+            Log.w(TAG, "${host.name} refused the connection", e)
+            mutableState.value =
+                ConnectionState.Pairing(host.name, PairingState.Failed(PairingError.Failed))
+            return@switchTo
+        }
+        var paired = false
+        try {
+            val identity = try {
+                loadIdentity()
+            } catch (e: IdentityException) {
+                Log.w(TAG, "No device identity", e.cause)
+                mutableState.value =
+                    ConnectionState.Pairing(host.name, PairingState.Failed(PairingError.Failed))
+                return@switchTo
+            }
+            val client = PairingClient(connection, identity, device.name)
+            pairing = client
+            val mirror = launch {
+                client.state.collect { mutableState.value = ConnectionState.Pairing(host.name, it) }
+            }
+            val result = client.run()
+            mirror.cancel()
+            mutableState.value = ConnectionState.Pairing(host.name, result)
+            if (result !is PairingState.Done) return@switchTo
+            val pinned = PairedHost(host.id, connection.welcome.hostName.ifBlank { host.name })
+            pairedHosts.put(pinned)
+            paired = true
+            stayConnected(pinned, connection)
+        } finally {
+            pairing = null
+            connection.close()
+        }
+        if (paired) autoConnect()
+    }
+
+    fun confirmCode() {
+        scope.launch { pairing?.confirm() }
+    }
+
+    /** Rejects the code or cancels a pairing that has not finished. */
+    fun rejectCode() {
+        val client = pairing ?: return dismiss()
+        scope.launch {
+            client.reject()
+            delay(CANCEL_GRACE_MS)
+            dismiss()
+        }
+    }
+
+    /** Leaves a failed or cancelled pairing and goes back to the start. */
+    fun dismiss() = switchTo { autoConnect() }
+
+    /**
+     * Removes the pairing. When connected, the host removes it too; otherwise only this phone
+     * forgets its paired hosts and the PC keeps an unused entry until it is removed there.
+     */
+    fun unpair() {
+        val connected = state.value as? ConnectionState.Connected
+        switchTo {
+            if (connected != null) {
+                runCatching { connected.connection.send("pair.remove") }
+                connected.connection.close()
+                pairedHosts.remove(connected.host.id)
+            } else {
+                pairedHosts.all().forEach { pairedHosts.remove(it.id) }
+            }
+            autoConnect()
+        }
+    }
+
+    private suspend fun autoConnect() {
+        var rejections = 0
+        while (true) {
+            val pinned = pairedHosts.all()
+            if (pinned.isEmpty()) {
+                mutableState.value = ConnectionState.Idle
+                return
+            }
+            mutableState.value = ConnectionState.Searching(pinned.first().name)
+            val (host, pin) = discovery.hosts
+                .mapNotNull { hosts ->
+                    hosts.firstNotNullOfOrNull { host ->
+                        pinned.find { it.id == host.id }?.let {
+                            host to
+                                it
+                        }
+                    }
+                }
+                .first()
+
+            mutableState.value = ConnectionState.Connecting(pin.name)
+            val connection = try {
+                ControlConnection.open(
+                    host.addresses,
+                    host.tcpPort,
+                    host.id.hexToBytes(),
+                    loadIdentity(),
+                    device
+                )
+            } catch (e: IdentityException) {
+                Log.w(TAG, "No device identity", e.cause)
+                delay(RETRY_DELAY_MS)
+                continue
+            } catch (e: CertificateRejectedException) {
+                // Twice in a row, so a network hiccup at the wrong moment does not remove the pairing.
+                if (++rejections < 2) continue
+                Log.i(TAG, "${pin.name} does not know this phone anymore", e)
+                pairedHosts.remove(pin.id)
+                continue
+            } catch (e: IOException) {
+                Log.w(TAG, "Connecting to ${pin.name} failed", e)
+                delay(RETRY_DELAY_MS)
+                continue
+            } catch (e: ProtocolError) {
+                Log.w(TAG, "${pin.name} refused the connection", e)
+                delay(RETRY_DELAY_MS)
+                continue
+            }
+            rejections = 0
+            try {
+                if (!connection.welcome.paired) {
+                    Log.i(TAG, "${pin.name} removed the pairing")
+                    pairedHosts.remove(pin.id)
+                    continue
+                }
+                val current = pin.copy(name = connection.welcome.hostName.ifBlank { pin.name })
+                if (current != pin) pairedHosts.put(current)
+                val closed = stayConnected(current, connection)
+                if (closed.byeReason == "revoked") pairedHosts.remove(pin.id)
+            } finally {
+                connection.close()
+            }
+        }
+    }
+
+    /** Shows the connection as connected until it closes. */
+    private suspend fun stayConnected(
+        host: PairedHost,
+        connection: ControlConnection
+    ): ConnectionClosedException {
+        mutableState.value = ConnectionState.Connected(host, connection)
+        try {
+            // Feature modules take over these messages once they exist.
+            for (message in connection.incoming) Unit
+        } catch (e: ConnectionClosedException) {
+            return e
+        }
+        return connection.awaitClosed()
+    }
+
+    /** Loads or creates the Keystore key. Throws [IdentityException] if the Keystore fails. */
+    private suspend fun loadIdentity(): DeviceIdentity = withContext(Dispatchers.IO) {
+        try {
+            identity()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw IdentityException(e)
+        }
+    }
+
+    private class IdentityException(cause: Exception) : Exception(cause)
+
+    private fun switchTo(block: (suspend CoroutineScope.() -> Unit)?) {
+        val previous = job
+        job = block?.let {
+            scope.launch {
+                previous?.cancelAndJoin()
+                it()
+            }
+        }
+        if (block == null) previous?.cancel()
+    }
+
+    private fun initialState(): ConnectionState =
+        pairedHosts.all().firstOrNull()?.let { ConnectionState.Searching(it.name) }
+            ?: ConnectionState.Idle
+
+    private companion object {
+        const val TAG = "HostConnector"
+        const val RETRY_DELAY_MS = 2_000L
+
+        /** Time for pair.cancel to reach the host before the connection closes. */
+        const val CANCEL_GRACE_MS = 300L
+    }
+}
