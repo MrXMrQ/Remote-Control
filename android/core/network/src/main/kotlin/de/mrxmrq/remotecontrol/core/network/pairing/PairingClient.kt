@@ -1,5 +1,7 @@
 package de.mrxmrq.remotecontrol.core.network.pairing
 
+import de.mrxmrq.remotecontrol.core.crypto.Cpace
+import de.mrxmrq.remotecontrol.core.crypto.CpaceInitiator
 import de.mrxmrq.remotecontrol.core.crypto.DeviceIdentity
 import de.mrxmrq.remotecontrol.core.crypto.PairingCode
 import de.mrxmrq.remotecontrol.core.network.control.ControlConnection
@@ -9,19 +11,24 @@ import de.mrxmrq.remotecontrol.core.protocol.bytes
 import de.mrxmrq.remotecontrol.core.protocol.jsonData
 import de.mrxmrq.remotecontrol.core.protocol.string
 import java.io.IOException
-import java.security.MessageDigest
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeout
 
 sealed interface PairingState {
     data object Starting : PairingState
 
-    /** Both screens show [code]. [confirmed] is true once the user confirmed on the phone. */
-    data class CompareCode(val code: String, val confirmed: Boolean = false) : PairingState
+    /**
+     * The PC shows a code, the user types it in. [wrongCode] is true after a wrong code; the PC
+     * then shows a new one. [checking] is true while the typed code is being checked.
+     */
+    data class EnterCode(val wrongCode: Boolean = false, val checking: Boolean = false) :
+        PairingState
 
     data object Done : PairingState
 
@@ -29,11 +36,11 @@ sealed interface PairingState {
 }
 
 enum class PairingError {
-    /** The user rejected the code on the phone or on the PC. */
+    /** The user cancelled on the phone or on the PC. */
     Rejected,
 
-    /** The host broke the commitment: someone may be in the middle. */
-    Mismatch,
+    /** The PC did not accept the code. Someone in the middle may have tried a code. */
+    WrongCode,
     Timeout,
 
     /** Another phone is pairing right now. */
@@ -47,8 +54,9 @@ enum class PairingError {
 
 /**
  * Pairing on a control connection with `paired: false`, see docs/PROTOCOL.md (Pairing).
- * The user compares the code in [state] with the PC and calls [confirm] or [reject].
- * After [PairingState.Done] the connection counts as paired on the host.
+ * The PC shows a code; the user types it in and the app calls [submitCode]. A wrong code
+ * starts a new attempt with a new code. After [PairingState.Done] the connection counts as
+ * paired on the host.
  */
 class PairingClient(
     private val connection: ControlConnection,
@@ -58,10 +66,14 @@ class PairingClient(
     private val mutableState = MutableStateFlow<PairingState>(PairingState.Starting)
     val state: StateFlow<PairingState> = mutableState.asStateFlow()
 
+    private val codes = Channel<String>(Channel.CONFLATED)
+
     /** Runs the exchange until it is done or failed and returns the final state. */
     suspend fun run(): PairingState {
         try {
-            withTimeout(TIMEOUT_MS) { exchange() }
+            var wrongCode = false
+            while (!attempt(wrongCode)) wrongCode = true
+            mutableState.value = PairingState.Done
         } catch (e: TimeoutCancellationException) {
             notifyHost("timeout")
             fail(PairingError.Timeout)
@@ -81,76 +93,92 @@ class PairingClient(
         return state.value
     }
 
-    /** The user confirmed that both codes match. */
-    suspend fun confirm() {
+    /** The user typed the code shown on the PC. */
+    fun submitCode(code: String) {
         val current = state.value
-        if (current !is PairingState.CompareCode || current.confirmed) return
-        mutableState.value = current.copy(confirmed = true)
-        connection.send("pair.confirm")
+        if (current !is PairingState.EnterCode || current.checking || !PairingCode.isValid(code)) {
+            return
+        }
+        mutableState.value = current.copy(checking = true)
+        codes.trySend(code)
     }
 
-    /** The user rejected the code or left the screen. */
+    /** The user cancelled or left the screen. */
     suspend fun reject() {
         if (state.value is PairingState.Done || state.value is PairingState.Failed) return
         fail(PairingError.Rejected)
         notifyHost("rejected")
     }
 
-    private suspend fun exchange() {
-        val hostFp = connection.hostFp
-        val appFp = identity.fp
-        val start = connection.request(
+    /** One attempt with a new code on the PC. Returns false if the user typed a wrong code. */
+    private suspend fun attempt(wrongCode: Boolean): Boolean = withTimeout(TIMEOUT_MS) {
+        val appNonce = PairingCode.nonce()
+        val started = connection.request(
             "pair.start",
             jsonData(
                 "name" to deviceName,
-                "cert" to identity.certDer
+                "cert" to identity.certDer,
+                "nonce" to appNonce
             )
         )
-        if (start.type !=
-            "pair.commit"
-        ) {
-            throw ProtocolError("invalid_message", "expected pair.commit")
+        if (started.type != "pair.started") {
+            throw ProtocolError("invalid_message", "expected pair.started")
         }
-        val commitment = start.data.bytes("commit", HASH_SIZE) ?: throw malformed("commit")
-
-        val appNonce = PairingCode.nonce()
-        connection.send("pair.nonce", jsonData("nonce" to appNonce))
-        val hostNonce = expect("pair.reveal").data.bytes("nonce", PairingCode.NONCE_SIZE)
+        val hostNonce = started.data.bytes("nonce", PairingCode.NONCE_SIZE)
             ?: throw malformed("nonce")
-        if (!MessageDigest.isEqual(PairingCode.commitment(hostFp, appFp, hostNonce), commitment)) {
-            notifyHost("mismatch")
-            throw Cancelled(PairingError.Mismatch)
-        }
+        mutableState.value = PairingState.EnterCode(wrongCode)
 
-        mutableState.value =
-            PairingState.CompareCode(PairingCode.code(hostFp, appFp, hostNonce, appNonce))
-        expect("pair.done")
-        if ((state.value as? PairingState.CompareCode)?.confirmed != true) {
-            throw ProtocolError("invalid_message", "pair.done before the user confirmed")
+        val cpace = CpaceInitiator(
+            prs = awaitCode().encodeToByteArray(),
+            ci = PairingCode.channelId(identity.fp, connection.hostFp),
+            sid = appNonce + hostNonce
+        )
+        connection.send("pair.share", jsonData("share" to cpace.share))
+        val reply = expect("pair.share").data
+        val tag = cpace.finish(
+            reply.bytes("share", Cpace.SHARE_SIZE) ?: throw malformed("share"),
+            reply.bytes("confirm", Cpace.TAG_SIZE) ?: throw malformed("confirm")
+        )
+        if (tag == null) {
+            notifyHost("wrong_code")
+            return@withTimeout false
         }
-        mutableState.value = PairingState.Done
+        connection.send("pair.confirm", jsonData("confirm" to tag))
+        expect("pair.done")
+        true
     }
 
-    /** Next `pair.*` message, which must be [type]. `pair.cancel` from the host ends the pairing. */
+    /** Waits for [submitCode] while watching for `pair.cancel` from the host. */
+    private suspend fun awaitCode(): String {
+        while (true) {
+            val code = select<String?> {
+                codes.onReceive { it }
+                connection.incoming.onReceive { message ->
+                    stopOnCancel(message)
+                    null
+                }
+            }
+            if (code != null) return code
+        }
+    }
+
+    /** Next `pair.*` message, which must be [type]. */
     private suspend fun expect(type: String): Message {
         while (true) {
             val message = connection.incoming.receive()
-            when {
-                message.type == "pair.cancel" -> throw Cancelled(
-                    message.data.string("reason").toError()
-                )
-
-                message.type == "core.error" -> throw ProtocolError(
-                    message.data.string("code") ?: "internal"
-                )
-
-                message.type == type -> return message
-
-                message.namespace == "pair" -> throw ProtocolError(
-                    "invalid_message",
-                    "unexpected ${message.type}"
-                )
+            if (message.type == type) return message
+            stopOnCancel(message)
+            if (message.namespace == "pair") {
+                throw ProtocolError("invalid_message", "unexpected ${message.type}")
             }
+        }
+    }
+
+    /** `pair.cancel` and `core.error` from the host end the pairing. */
+    private fun stopOnCancel(message: Message) {
+        when (message.type) {
+            "pair.cancel" -> throw Cancelled(message.data.string("reason").toError())
+            "core.error" -> throw ProtocolError(message.data.string("code") ?: "internal")
         }
     }
 
@@ -165,7 +193,7 @@ class PairingClient(
 
     private fun String?.toError() = when (this) {
         "rejected" -> PairingError.Rejected
-        "mismatch" -> PairingError.Mismatch
+        "wrong_code" -> PairingError.WrongCode
         "timeout" -> PairingError.Timeout
         else -> PairingError.Failed
     }
@@ -178,6 +206,5 @@ class PairingClient(
     private companion object {
         /** A bit longer than the host's 60 s, so the host's timeout usually comes first. */
         const val TIMEOUT_MS = 65_000L
-        const val HASH_SIZE = 32
     }
 }

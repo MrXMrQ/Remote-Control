@@ -177,7 +177,7 @@ A side that has sent nothing for 5 s sends `core.ping`; the peer answers `core.p
 | `invalid_message` | Malformed frame, JSON or field |
 | `pairing_busy` | Another pairing is in progress |
 | `pairing_rate_limited` | Too many failed attempts, try later |
-| `pairing_failed` | Codes did not match, cancelled or timed out |
+| `pairing_failed` | No pairing in progress for this message |
 | `no_session` | Session message without an active session |
 | `internal` | Unexpected error on the receiver |
 
@@ -189,7 +189,7 @@ A side that has sent nothing for 5 s sends `core.ping`; the peer answers `core.p
 
 ## Pairing
 
-Pairing runs once per phone and PC on a control connection with `paired: false`. The user compares a 6 digit code shown on both screens and confirms on both. The code is derived from both certificates and from nonces committed in a fixed order, so a device in the middle cannot make both codes match except by guessing (1 in a million per attempt), and it cannot test codes offline.
+Pairing runs once per phone and PC on a control connection with `paired: false`. The PC shows a random 6 digit code, the user types it into the app. The code is the password of a [CPace](https://datatracker.ietf.org/doc/draft-irtf-cfrg-cpace/) run (CPACE-X25519-SHA512) that also binds both certificates. A device in the middle can only guess the code once per attempt (1 in a million) and cannot test codes offline.
 
 ```mermaid
 sequenceDiagram
@@ -197,40 +197,45 @@ sequenceDiagram
     participant H as Host
     participant U as User
 
-    A->>H: pair.start (device name)
-    H-->>A: pair.commit (C = hash of nh)
-    A->>H: pair.nonce (na)
-    H-->>A: pair.reveal (nh)
-    Note over A,H: both compute the code
-    H->>U: tray window shows code
-    A->>U: app shows code
-    U->>H: confirm on PC
-    U->>A: confirm on phone
-    A->>H: pair.confirm
+    A->>H: pair.start (name, cert, na)
+    H-->>A: pair.started (nh)
+    H->>U: PC shows code
+    U->>A: types code
+    A->>H: pair.share (Ya)
+    H-->>A: pair.share (Yb, Tb)
+    Note over A: checks Tb
+    A->>H: pair.confirm (Ta)
+    Note over H: checks Ta
     H-->>A: pair.done
     Note over A,H: both pin the peer fp
 ```
 
 | Step | Message | Content |
 | --- | --- | --- |
-| 1 | `pair.start` (app → host) | `{"name": "Pixel 8", "cert": app certificate in DER}` |
-| 2 | `pair.commit` (host → app) | `{"commit": C}`, `nh` is 32 random bytes |
-| 3 | `pair.nonce` (app → host) | `{"nonce": na}`, `na` is 32 random bytes |
-| 4 | `pair.reveal` (host → app) | `{"nonce": nh}` |
-| 5 | `pair.confirm` (app → host) | After the user confirmed on the phone |
-| 6 | `pair.done` (host → app) | After both confirmations; the connection is now paired |
+| 1 | `pair.start` (app → host, request) | `{"name": "Pixel 8", "cert": app certificate in DER, "nonce": na}` |
+| 2 | `pair.started` (reply) | `{"nonce": nh}`; the PC now shows a new code |
+| 3 | `pair.share` (app → host) | `{"share": Ya}`, after the user typed the code |
+| 4 | `pair.share` (host → app) | `{"share": Yb, "confirm": Tb}` |
+| 5 | `pair.confirm` (app → host) | `{"confirm": Ta}`, only if `Tb` was correct |
+| 6 | `pair.done` (host → app) | `Ta` was correct; the connection is now paired |
+
+CPace in initiator-responder mode, app = A, host = B, `ADa` and `ADb` empty:
 
 ```
 fp_h   host fp from the TLS handshake, fp_a fp of the cert in pair.start
-C      = SHA-256("rc-pair-commit-v1" || fp_h || fp_a || nh)
-digest = SHA-256("rc-pair-code-v1" || fp_h || fp_a || nh || na)
-code   = (first 4 bytes of digest as integer) mod 1000000, shown with 6 digits
+na, nh 16 random bytes each
+PRS    = the 6 digits as ASCII
+CI     = lv_cat("rc-pair-v2", fp_a, fp_h)
+sid    = na || nh
+Ya, Yb, ISK as in the draft
+mac_key = SHA-512("CPaceMac" || sid || ISK)
+Ta     = HMAC-SHA-512(mac_key, lv_cat(Ya, "")), Tb the same with Yb
 ```
 
-- The app checks `C` after step 4 and cancels on mismatch.
-- The host sends `pair.reveal` only after it received `na`. The app sends `na` only after it received `C`.
-- Either side cancels with `pair.cancel` (`{"reason": "rejected" | "mismatch" | "timeout"}`). The user rejecting on either screen sends `rejected`.
-- The attempt times out 60 s after `pair.start`.
+- A wrong `Tb` means a wrong code: the app sends `pair.cancel` with `wrong_code` and starts again with `pair.start` on the same connection. The PC then shows a new code.
+- A share that is a low order point fails like a wrong code.
+- Either side cancels with `pair.cancel` (`{"reason": "rejected" | "wrong_code" | "timeout"}`).
+- An attempt times out 60 s after `pair.start`.
 - The host runs one pairing at a time (`pairing_busy`). After 3 failed attempts within 10 minutes it refuses pairing for 5 minutes (`pairing_rate_limited`). A connection closed during pairing counts as failed.
 - After `pair.done` both sides store the peer `fp` and name. The connection continues with `session.start`; later connections present the app certificate.
 
@@ -376,13 +381,14 @@ From v0.2.0. A second TLS connection from the app with `core.hello` `channel: "b
 
 Both implementations test against these values.
 
-Pairing, with `fp_h` = 32 × `0x11`, `fp_a` = 32 × `0x22`, `nh` = 32 × `0x33`, `na` = 32 × `0x44`:
+Pairing: the draft's own X25519 vectors apply to the CPace part. The protocol values, with `fp_h` = 32 × `0x11`, `fp_a` = 32 × `0x22`, `na` = 16 × `0x33`, `nh` = 16 × `0x44`, code `123456`, `ya` and `yb` from the draft (`21b4f4bd…`, `848b0779…`):
 
 | Value | Result |
 | --- | --- |
-| `C` | `1da5f7d7d5aae7bc771a13efbfc20418e732cffb83924df4dd3212a52409bbbd` |
-| `digest` | `46bc8c32c958cec2974c1e7b1220bde84e160b729a5fad30a78daac11062213f` |
-| `code` | `761778` |
+| `Ya` | `e24d31e426bf9408f4bfb8fe645717070c14fab4df616e87e6901e4273659228` |
+| `Yb` | `9ddac6e303cd71983326182d09d6cd31111fbeb0e437a92a4074223c86ef992f` |
+| `Tb` | `0bc297cac1d187b5a2067f1ab93ce5e88cbdee4de93d15628f7b4102070b589d` `1da53ad7cf302cb5f0a18800c06368f5306378237fd07167e97093ee3e577271` |
+| `Ta` | `a177321f81114e1b08931bf9ef9e4274e6eb1e5b45c5c3a71ab94bdceb9d0a1c` `ee75c474ec63f5d5894fc7883b6cc50e58c6e24e109e4316fdfd2aff4db0cb8b` |
 
 Motion packet, with `key` = bytes `0x00` to `0x1f`, `session_id` = `0x01020304`, `seq` = 1, direction app to host, `time_us` = 1000000, `x` = 2560 (10 dp), `y` = −1280 (−5 dp), scroll 0:
 

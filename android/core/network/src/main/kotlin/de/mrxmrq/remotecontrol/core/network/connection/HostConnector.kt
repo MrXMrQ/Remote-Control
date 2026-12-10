@@ -121,11 +121,12 @@ class HostConnector(
         if (paired) autoConnect()
     }
 
-    fun confirmCode() {
-        scope.launch { pairing?.confirm() }
+    /** The user typed the code shown on the PC. */
+    fun submitCode(code: String) {
+        pairing?.submitCode(code)
     }
 
-    /** Rejects the code or cancels a pairing that has not finished. */
+    /** Cancels a pairing that has not finished. */
     fun rejectCode() {
         val client = pairing ?: return dismiss()
         scope.launch {

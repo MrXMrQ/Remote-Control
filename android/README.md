@@ -16,7 +16,7 @@ android/
 ├── core/
 │   ├── protocol/         Message types, packet layout, constants
 │   ├── network/          Discovery, TLS, UDP sender, reconnect
-│   ├── crypto/           Keystore, ChaCha20-Poly1305, pairing proof
+│   ├── crypto/           Keystore, ChaCha20-Poly1305, CPace
 │   ├── data/             Paired hosts, settings
 │   └── ui/               Theme, shared components
 ├── feature/              One module per feature (pairing, touchpad, keyboard, ...)
