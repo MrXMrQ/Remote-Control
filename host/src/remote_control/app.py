@@ -40,7 +40,7 @@ async def serve(port: int) -> None:
     pins = PinStore(directory / PINS_FILE)
     engine = rc_input.Engine(port=port)
     server = ControlServer(host_identity, pins, port=port)
-    Pairing(server, confirm_in_console)
+    Pairing(server, ConsoleCodeDisplay())
     Sessions(server, engine)
     Pointer(server, engine, directory / SETTINGS_FILE)
     Keyboard(server, engine)
@@ -56,8 +56,11 @@ async def serve(port: int) -> None:
         engine.stop()
 
 
-async def confirm_in_console(name: str, code: str) -> bool:
-    """Asks for the pairing confirmation until the tray window exists."""
-    prompt = f"Pair with {name}? Code {code[:3]} {code[3:]}. Same code on the phone? [y/N] "
-    answer = await asyncio.to_thread(input, prompt)
-    return answer.strip().lower() in ("y", "yes", "j", "ja")
+class ConsoleCodeDisplay:
+    """Shows the pairing code in the console until the tray window exists."""
+
+    def show(self, name: str, code: str) -> None:
+        print(f"Pairing with {name}. Enter this code on the phone: {code[:3]} {code[3:]}")
+
+    def hide(self) -> None:
+        print("Pairing ended.")

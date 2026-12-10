@@ -1,19 +1,24 @@
-"""Pairing by comparing a 6 digit code on both screens, see docs/PROTOCOL.md (Pairing)."""
+"""Pairing by entering the code shown on the PC in the app, see docs/PROTOCOL.md (Pairing).
+
+The code is the password of a CPace run. Both certificates are bound into it, so a device
+in the middle can only guess the code once per attempt and cannot test codes offline.
+"""
 
 import asyncio
 import base64
 import binascii
 import contextlib
-import hashlib
 import logging
 import os
+import secrets
 import time
 from collections import deque
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from typing import Protocol
 
 from cryptography import x509
 
+from remote_control.net import cpace
 from remote_control.net.framing import Message, ProtocolError
 from remote_control.net.identity import fingerprint
 from remote_control.net.server import Connection, ControlServer
@@ -24,19 +29,25 @@ TIMEOUT = 60.0
 MAX_FAILURES = 3
 FAILURE_WINDOW = 10 * 60.0
 LOCKOUT = 5 * 60.0
-NONCE_SIZE = 32
-
-# Shows the code and device name to the user; returns True if the user confirmed.
-AskUser = Callable[[str, str], Awaitable[bool]]
+NONCE_SIZE = 16
+TAG_SIZE = 64
 
 
-def commitment(fp_h: bytes, fp_a: bytes, nh: bytes) -> bytes:
-    return hashlib.sha256(b"rc-pair-commit-v1" + fp_h + fp_a + nh).digest()
+class CodeDisplay(Protocol):
+    """Shows the code on the PC while a pairing runs."""
+
+    def show(self, name: str, code: str) -> None: ...
+
+    def hide(self) -> None: ...
 
 
-def pairing_code(fp_h: bytes, fp_a: bytes, nh: bytes, na: bytes) -> str:
-    digest = hashlib.sha256(b"rc-pair-code-v1" + fp_h + fp_a + nh + na).digest()
-    return f"{int.from_bytes(digest[:4], 'big') % 1_000_000:06d}"
+def new_code() -> str:
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
+def channel_id(fp_a: bytes, fp_h: bytes) -> bytes:
+    """CPace CI: protocol label, then the initiator (app) and responder (host) fp."""
+    return cpace.lv_cat(b"rc-pair-v2", fp_a, fp_h)
 
 
 class Cancelled(Exception):
@@ -51,16 +62,16 @@ class _Attempt:
     conn: Connection
     name: str
     cert: bytes
-    nh: bytes
-    nonce: asyncio.Future[bytes] = field(default_factory=asyncio.Future)
-    app_confirmed: asyncio.Future[None] = field(default_factory=asyncio.Future)
+    responder: cpace.Responder
+    share: asyncio.Future[bytes] = field(default_factory=asyncio.Future)
+    tag: asyncio.Future[bytes] = field(default_factory=asyncio.Future)
     task: asyncio.Task[None] | None = None
 
     def cancel(self, reason: str) -> None:
         """Called when the app cancels or the connection closes."""
         if self.task is not None and self.task.done():
             return
-        for future in (self.nonce, self.app_confirmed):
+        for future in (self.share, self.tag):
             if not future.done():
                 future.set_exception(Cancelled(reason, notify=False))
 
@@ -68,9 +79,9 @@ class _Attempt:
 class Pairing:
     """Handles the `pair` namespace. Runs one attempt at a time."""
 
-    def __init__(self, server: ControlServer, ask_user: AskUser) -> None:
+    def __init__(self, server: ControlServer, display: CodeDisplay) -> None:
         self._server = server
-        self._ask_user = ask_user
+        self._display = display
         self._attempt: _Attempt | None = None
         self._failures: deque[float] = deque()
         self._locked_until = 0.0
@@ -80,20 +91,25 @@ class Pairing:
         match message.type:
             case "pair.start":
                 await self._start(conn, message)
-            case "pair.nonce":
+            case "pair.share":
                 attempt = self._current(conn)
-                nonce = _bytes(message, "nonce", NONCE_SIZE)
-                if attempt.nonce.done():
-                    raise ProtocolError("invalid_message", "nonce already sent")
-                attempt.nonce.set_result(nonce)
+                share = _bytes(message, "share", cpace.SHARE_SIZE)
+                if attempt.share.done():
+                    raise ProtocolError("invalid_message", "share already sent")
+                attempt.share.set_result(share)
             case "pair.confirm":
                 attempt = self._current(conn)
-                if attempt.nonce.done() and not attempt.app_confirmed.done():
-                    attempt.app_confirmed.set_result(None)
+                tag = _bytes(message, "confirm", TAG_SIZE)
+                if attempt.share.done() and not attempt.tag.done():
+                    attempt.tag.set_result(tag)
             case "pair.cancel":
-                if self._attempt and self._attempt.conn is conn:
+                attempt = self._attempt
+                if attempt and attempt.conn is conn:
                     reason = message.data.get("reason")
-                    self._attempt.cancel(reason if isinstance(reason, str) else "rejected")
+                    attempt.cancel(reason if isinstance(reason, str) else "rejected")
+                    if attempt.task is not None:
+                        # Finish first, so a pair.start right after it is not busy
+                        await asyncio.wait((attempt.task,))
             case "pair.remove":
                 if conn.paired and conn.peer_fp:
                     await self._server.revoke(conn.peer_fp)
@@ -117,35 +133,36 @@ class Pairing:
             x509.load_der_x509_certificate(cert)
         except ValueError as e:
             raise ProtocolError("invalid_message", "cert is not a DER certificate") from e
+        na = _bytes(message, "nonce", NONCE_SIZE)
 
-        attempt = _Attempt(conn, name.strip()[:64], cert, os.urandom(NONCE_SIZE))
+        nh, code = os.urandom(NONCE_SIZE), new_code()
+        ci = channel_id(fingerprint(cert), self._server.identity.fp)
+        responder = cpace.Responder(code.encode(), ci, na + nh)
+        attempt = _Attempt(conn, name.strip()[:64], cert, responder)
         self._attempt = attempt
-        fp_h, fp_a = self._server.identity.fp, fingerprint(cert)
-        await conn.reply(
-            message, "pair.commit", {"commit": _b64(commitment(fp_h, fp_a, attempt.nh))}
-        )
+        await conn.reply(message, "pair.started", {"nonce": _b64(nh)})
         conn.on_close.append(lambda: attempt.cancel("closed"))
+        self._display.show(attempt.name, code)
         attempt.task = asyncio.create_task(self._run(attempt))
 
     async def _run(self, attempt: _Attempt) -> None:
         conn = attempt.conn
-        user: asyncio.Task[None] | None = None
         try:
             async with asyncio.timeout(TIMEOUT):
-                na = await attempt.nonce
-                await conn.send(Message("pair.reveal", {"nonce": _b64(attempt.nh)}))
-                code = pairing_code(
-                    self._server.identity.fp, fingerprint(attempt.cert), attempt.nh, na
+                share = await attempt.share
+                tag = attempt.responder.respond(share)
+                await conn.send(
+                    Message(
+                        "pair.share",
+                        {"share": _b64(attempt.responder.share), "confirm": _b64(tag)},
+                    )
                 )
-                user = asyncio.create_task(self._confirm_on_host(attempt.name, code))
-                await asyncio.wait(
-                    (user, attempt.app_confirmed), return_when=asyncio.FIRST_EXCEPTION
-                )
-                for step in (attempt.app_confirmed, user):
-                    if step.done() and (error := step.exception()) is not None:
-                        raise error
+                if not attempt.responder.verify(await attempt.tag):
+                    raise Cancelled("wrong_code")
         except TimeoutError:
             await self._fail(attempt, "timeout")
+        except cpace.CPaceError:
+            await self._fail(attempt, "wrong_code")
         except Cancelled as e:
             await self._fail(attempt, e.reason, e.notify)
         except Exception:
@@ -157,18 +174,13 @@ class Pairing:
             with contextlib.suppress(OSError):
                 await conn.send(Message("pair.done"))
         finally:
-            if user is not None and not user.done():
-                user.cancel()
-            for future in (attempt.nonce, attempt.app_confirmed):
+            self._display.hide()
+            for future in (attempt.share, attempt.tag):
                 if not future.done():
                     future.cancel()
                 elif not future.cancelled():
                     future.exception()  # mark as retrieved
             self._attempt = None
-
-    async def _confirm_on_host(self, name: str, code: str) -> None:
-        if not await self._ask_user(name, code):
-            raise Cancelled("rejected")
 
     async def _fail(self, attempt: _Attempt, reason: str, notify: bool = True) -> None:
         log.info("pairing with %s failed: %s", attempt.name, reason)
