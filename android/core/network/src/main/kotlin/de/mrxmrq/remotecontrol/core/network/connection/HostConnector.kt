@@ -11,6 +11,8 @@ import de.mrxmrq.remotecontrol.core.network.control.ControlConnection
 import de.mrxmrq.remotecontrol.core.network.control.DeviceInfo
 import de.mrxmrq.remotecontrol.core.network.discovery.DiscoveredHost
 import de.mrxmrq.remotecontrol.core.network.discovery.HostDiscovery
+import de.mrxmrq.remotecontrol.core.network.input.InputSession
+import de.mrxmrq.remotecontrol.core.network.input.PointerInput
 import de.mrxmrq.remotecontrol.core.network.pairing.PairingClient
 import de.mrxmrq.remotecontrol.core.network.pairing.PairingError
 import de.mrxmrq.remotecontrol.core.network.pairing.PairingState
@@ -41,7 +43,11 @@ sealed interface ConnectionState {
 
     data class Pairing(val hostName: String, val step: PairingState) : ConnectionState
 
-    data class Connected(val host: PairedHost, val connection: ControlConnection) : ConnectionState
+    data class Connected(
+        val host: PairedHost,
+        val connection: ControlConnection,
+        val pointer: PointerInput
+    ) : ConnectionState
 }
 
 /**
@@ -222,19 +228,33 @@ class HostConnector(
         }
     }
 
-    /** Shows the connection as connected until it closes. */
+    /** Starts the input session and shows the connection as connected until it closes. */
     private suspend fun stayConnected(
         host: PairedHost,
         connection: ControlConnection
     ): ConnectionClosedException {
-        mutableState.value = ConnectionState.Connected(host, connection)
-        try {
-            // Feature modules take over these messages once they exist.
-            for (message in connection.incoming) Unit
-        } catch (e: ConnectionClosedException) {
-            return e
+        val input = try {
+            InputSession.start(connection)
+        } catch (e: ProtocolError) {
+            Log.w(TAG, "${host.name} refused the session", e)
+            delay(RETRY_DELAY_MS)
+            return ConnectionClosedException(cause = e)
+        } catch (e: IOException) {
+            Log.w(TAG, "Starting the session with ${host.name} failed", e)
+            return ConnectionClosedException(cause = e)
         }
-        return connection.awaitClosed()
+        try {
+            mutableState.value = ConnectionState.Connected(host, connection, input)
+            try {
+                // Feature modules take over these messages once they exist.
+                for (message in connection.incoming) Unit
+            } catch (e: ConnectionClosedException) {
+                return e
+            }
+            return connection.awaitClosed()
+        } finally {
+            input.close()
+        }
     }
 
     /** Loads or creates the Keystore key. Throws [IdentityException] if the Keystore fails. */

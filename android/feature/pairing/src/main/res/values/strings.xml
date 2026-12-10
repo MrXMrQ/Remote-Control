@@ -16,6 +16,5 @@
     <string name="pairing_failed_other">Pairing failed. Try again.</string>
     <string name="connection_searching">Looking for %1$s…</string>
     <string name="connection_connecting">Connecting to %1$s…</string>
-    <string name="connection_connected">Connected to %1$s</string>
     <string name="connection_unpair">Remove pairing</string>
 </resources>

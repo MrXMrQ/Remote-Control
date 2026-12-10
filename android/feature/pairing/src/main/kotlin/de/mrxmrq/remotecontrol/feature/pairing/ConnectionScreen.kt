@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,9 +14,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import de.mrxmrq.remotecontrol.core.ui.RemoteControlTheme
 
-enum class ConnectionStatus { Searching, Connecting, Connected }
+enum class ConnectionStatus { Searching, Connecting }
 
-/** Connection to a paired PC. Placeholder until the touchpad takes over the connected state. */
+/** Waiting for a paired PC. Once connected, the touchpad takes over. */
 @Composable
 fun ConnectionScreen(
     hostName: String,
@@ -38,11 +37,6 @@ fun ConnectionScreen(
             ConnectionStatus.Connecting -> Progress(
                 stringResource(R.string.connection_connecting, hostName)
             )
-
-            ConnectionStatus.Connected -> Text(
-                text = stringResource(R.string.connection_connected, hostName),
-                style = MaterialTheme.typography.headlineSmall
-            )
         }
         OutlinedButton(onClick = onUnpair) { Text(stringResource(R.string.connection_unpair)) }
     }
@@ -52,6 +46,6 @@ fun ConnectionScreen(
 @Composable
 private fun ConnectionScreenPreview() {
     RemoteControlTheme {
-        ConnectionScreen("PC-MARVIN", ConnectionStatus.Connected, {})
+        ConnectionScreen("PC-MARVIN", ConnectionStatus.Searching, {})
     }
 }

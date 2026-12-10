@@ -16,6 +16,7 @@ import de.mrxmrq.remotecontrol.feature.discovery.DiscoveryRoute
 import de.mrxmrq.remotecontrol.feature.pairing.ConnectionScreen
 import de.mrxmrq.remotecontrol.feature.pairing.ConnectionStatus
 import de.mrxmrq.remotecontrol.feature.pairing.PairingScreen
+import de.mrxmrq.remotecontrol.feature.touchpad.TouchpadScreen
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as RemoteControlApp
@@ -80,12 +81,11 @@ private fun AppContent(app: RemoteControlApp, modifier: Modifier = Modifier) {
                 modifier
             )
 
-        is ConnectionState.Connected ->
-            ConnectionScreen(
-                current.host.name,
-                ConnectionStatus.Connected,
-                connector::unpair,
-                modifier
-            )
+        is ConnectionState.Connected -> TouchpadScreen(
+            hostName = current.host.name,
+            pointer = current.pointer,
+            onUnpair = connector::unpair,
+            modifier = modifier
+        )
     }
 }
