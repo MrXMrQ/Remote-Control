@@ -42,7 +42,7 @@ import de.mrxmrq.remotecontrol.core.network.input.PointerButton
 import de.mrxmrq.remotecontrol.core.network.input.PointerInput
 import de.mrxmrq.remotecontrol.core.ui.RemoteControlTheme
 
-/** Touchpad for the connected PC: touch surface and left and right buttons. */
+/** Touchpad for the connected PC: touch surface and left, middle and right buttons. */
 @Composable
 fun TouchpadScreen(
     hostName: String,
@@ -95,6 +95,12 @@ fun TouchpadScreen(
                 PointerButton.Left,
                 pointer,
                 Modifier.weight(1f)
+            )
+            ClickButton(
+                stringResource(R.string.touchpad_middle),
+                PointerButton.Middle,
+                pointer,
+                Modifier.weight(0.6f)
             )
             ClickButton(
                 stringResource(R.string.touchpad_right),

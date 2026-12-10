@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="touchpad_left">Left</string>
+    <string name="touchpad_middle">Middle</string>
     <string name="touchpad_right">Right</string>
     <string name="touchpad_unpair">Remove pairing</string>
     <string name="touchpad_unpair_title">Remove the pairing with %1$s?</string>
