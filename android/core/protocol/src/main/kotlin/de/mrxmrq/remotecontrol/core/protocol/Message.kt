@@ -8,6 +8,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 /** A peer broke the protocol or answered with `core.error`. [code] is a `core.error` code. */
@@ -55,6 +56,8 @@ data class Message(
 fun JsonObject.string(key: String): String? = primitive(key)?.takeIf { it.isString }?.content
 
 fun JsonObject.int(key: String): Int? = primitive(key)?.takeUnless { it.isString }?.intOrNull
+
+fun JsonObject.long(key: String): Long? = primitive(key)?.takeUnless { it.isString }?.longOrNull
 
 fun JsonObject.boolean(key: String): Boolean? = primitive(key)?.takeUnless {
     it.isString

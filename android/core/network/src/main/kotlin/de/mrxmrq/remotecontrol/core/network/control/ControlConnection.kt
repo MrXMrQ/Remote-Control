@@ -86,6 +86,9 @@ class ControlConnection private constructor(
     /** `fp` of the certificate the host presented in the handshake. */
     val hostFp: ByteArray = fingerprint(socket.session.peerCertificates.first().encoded)
 
+    /** Address the connection goes to; UDP motion goes to the same host. */
+    val hostAddress: InetAddress = socket.inetAddress
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val nextId = AtomicInteger(HELLO_ID + 1)
     private val pending = ConcurrentHashMap<Int, CompletableDeferred<Message>>()
