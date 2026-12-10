@@ -31,6 +31,9 @@ class FakeEngine:
     def end_session(self) -> None:
         self.session = None
 
+    def stats(self) -> dict[str, int]:
+        return {}
+
 
 class Display:
     """Stands in for the pairing window on the PC."""
