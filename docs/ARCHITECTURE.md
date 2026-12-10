@@ -72,7 +72,7 @@ Gradle multi module project. Feature modules depend on core modules, never on ea
 | `:app` | Navigation, dependency wiring, foreground service |
 | `:core:protocol` | Message types, binary packet layout, capability list |
 | `:core:network` | Discovery, TLS connection, UDP sender, reconnect |
-| `:core:crypto` | Keystore access, ChaCha20-Poly1305, pairing proof |
+| `:core:crypto` | Keystore access, ChaCha20-Poly1305, CPace for pairing |
 | `:core:data` | DataStore: paired hosts, settings |
 | `:core:ui` | Theme and shared Compose components |
 | `:feature:<name>` | One module per feature: `pairing`, `touchpad`, `keyboard`, `monitors`, `commands`, later `clipboard`, `notifications`, `files`, `media`, `phone` |
@@ -198,12 +198,10 @@ sequenceDiagram
 
     H-->>A: mDNS announce _remotecontrol._tcp
     A->>H: TLS 1.3 connect (self signed certificates)
-    A->>H: pair start, nonces exchanged in a fixed order
-    Note over A,H: both compute a 6 digit code from both certificates and nonces
-    H->>User: tray window shows code
-    A->>User: app shows code
-    User->>H: confirms match
-    User->>A: confirms match
+    A->>H: pair start
+    H->>User: tray window shows a 6 digit code
+    User->>A: types the code
+    A->>H: CPace with the code, bound to both certificates
     H-->>A: paired
     Note over A,H: both store the other's certificate fingerprint
     A->>H: session start
@@ -212,7 +210,7 @@ sequenceDiagram
 ```
 
 - The host announces itself via mDNS (`_remotecontrol._tcp`), using the zeroconf package.
-- Pairing: PC and phone show the same 6 digit code, the user confirms on both. The code is derived from both certificates and from nonces exchanged with a commitment, so a device in the middle cannot make the codes match and cannot test codes offline. Afterwards both sides pin the other's certificate. A typed code was rejected: without a PAKE, an attacker on the network could recover it offline from the proof.
+- Pairing: the PC shows a 6 digit code, the user types it into the app. The code is the password of a CPace run (PAKE) that binds both certificates, so a device in the middle gets one guess per attempt and cannot test codes offline. Afterwards both sides pin the other's certificate.
 - TCP: TLS 1.3 only, mutual authentication with the pinned certificates. For pairing the app connects without a certificate and sends it in the first pairing message; such connections are only accepted for pairing.
 - UDP: after login the host sends a random session key over TLS. Each packet is encrypted and authenticated with ChaCha20-Poly1305. The header (version, session id, sequence number) stays in clear and is authenticated as associated data. The nonce is built from direction and sequence number and is never reused; the key rotates on every reconnect and before the sequence counter overflows.
 - Replay: packets with a sequence number at or below the last applied one are dropped.
