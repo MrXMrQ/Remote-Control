@@ -58,7 +58,7 @@ private fun AppContent(app: RemoteControlApp, modifier: Modifier = Modifier) {
         is ConnectionState.Pairing -> PairingScreen(
             hostName = current.hostName,
             step = current.step,
-            onConfirm = connector::confirmCode,
+            onSubmitCode = connector::submitCode,
             onReject = connector::rejectCode,
             onBack = connector::dismiss,
             modifier = modifier
