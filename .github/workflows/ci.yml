@@ -21,6 +21,7 @@ jobs:
       pull-requests: read
     outputs:
       host: ${{ steps.filter.outputs.host }}
+      android: ${{ steps.filter.outputs.android }}
     steps:
       - uses: actions/checkout@v5
       - uses: dorny/paths-filter@v3
@@ -33,11 +34,16 @@ jobs:
     if: needs.changes.outputs.host == 'true'
     uses: ./.github/workflows/_host.yml
 
+  android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    uses: ./.github/workflows/_android.yml
+
   # Only required check. Skipped components count as success.
   result:
     name: CI result
     if: always()
-    needs: [changes, host]
+    needs: [changes, host, android]
     runs-on: ubuntu-latest
     steps:
       - name: Fail if a job failed or was cancelled
