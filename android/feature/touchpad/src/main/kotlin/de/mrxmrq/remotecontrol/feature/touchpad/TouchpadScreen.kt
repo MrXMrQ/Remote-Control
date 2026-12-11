@@ -42,15 +42,19 @@ import de.mrxmrq.remotecontrol.core.network.input.PointerButton
 import de.mrxmrq.remotecontrol.core.network.input.PointerInput
 import de.mrxmrq.remotecontrol.core.ui.RemoteControlTheme
 
-/** Touchpad for the connected PC: touch surface and left, middle and right buttons. */
+/**
+ * Touchpad for the connected PC: touch surface and left, middle and right buttons.
+ * Without [pointer] the connection is being restored: the touchpad shows that and ignores input.
+ */
 @Composable
 fun TouchpadScreen(
     hostName: String,
-    pointer: PointerInput,
+    pointer: PointerInput?,
     onUnpair: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     KeepScreenOnWithFastTouch()
+    val input = pointer ?: NoInput
     var confirmUnpair by remember { mutableStateOf(false) }
     if (confirmUnpair) {
         AlertDialog(
@@ -85,7 +89,15 @@ fun TouchpadScreen(
                 Text(stringResource(R.string.touchpad_unpair))
             }
         }
-        TouchSurface(pointer, Modifier.weight(1f).fillMaxWidth())
+        if (pointer == null) {
+            Text(
+                text = stringResource(R.string.touchpad_reconnecting),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
+        TouchSurface(input, Modifier.weight(1f).fillMaxWidth())
         Row(
             modifier = Modifier.fillMaxWidth().height(72.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -93,23 +105,30 @@ fun TouchpadScreen(
             ClickButton(
                 stringResource(R.string.touchpad_left),
                 PointerButton.Left,
-                pointer,
+                input,
                 Modifier.weight(1f)
             )
             ClickButton(
                 stringResource(R.string.touchpad_middle),
                 PointerButton.Middle,
-                pointer,
+                input,
                 Modifier.weight(0.6f)
             )
             ClickButton(
                 stringResource(R.string.touchpad_right),
                 PointerButton.Right,
-                pointer,
+                input,
                 Modifier.weight(1f)
             )
         }
     }
+}
+
+/** Takes the input while the connection is being restored. */
+private object NoInput : PointerInput {
+    override fun motion(dx: Float, dy: Float, scrollX: Float, scrollY: Float, timeUs: Long) = Unit
+
+    override fun button(button: PointerButton, action: ButtonAction) = Unit
 }
 
 /**
@@ -215,17 +234,7 @@ private fun TouchpadScreenPreview() {
     RemoteControlTheme {
         TouchpadScreen(
             hostName = "PC-MARVIN",
-            pointer = object : PointerInput {
-                override fun motion(
-                    dx: Float,
-                    dy: Float,
-                    scrollX: Float,
-                    scrollY: Float,
-                    timeUs: Long
-                ) = Unit
-
-                override fun button(button: PointerButton, action: ButtonAction) = Unit
-            },
+            pointer = NoInput,
             onUnpair = {}
         )
     }

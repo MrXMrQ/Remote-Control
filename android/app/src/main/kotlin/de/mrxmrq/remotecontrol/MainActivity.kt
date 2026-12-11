@@ -65,21 +65,28 @@ private fun AppContent(app: RemoteControlApp, modifier: Modifier = Modifier) {
             modifier = modifier
         )
 
-        is ConnectionState.Searching ->
+        // After a drop the touchpad stays, so a short reconnect does not swap the screen.
+        is ConnectionState.Searching -> if (current.reconnecting) {
+            TouchpadScreen(current.hostName, null, connector::unpair, modifier)
+        } else {
             ConnectionScreen(
                 current.hostName,
                 ConnectionStatus.Searching,
                 connector::unpair,
                 modifier
             )
+        }
 
-        is ConnectionState.Connecting ->
+        is ConnectionState.Connecting -> if (current.reconnecting) {
+            TouchpadScreen(current.hostName, null, connector::unpair, modifier)
+        } else {
             ConnectionScreen(
                 current.hostName,
                 ConnectionStatus.Connecting,
                 connector::unpair,
                 modifier
             )
+        }
 
         is ConnectionState.Connected -> TouchpadScreen(
             hostName = current.host.name,

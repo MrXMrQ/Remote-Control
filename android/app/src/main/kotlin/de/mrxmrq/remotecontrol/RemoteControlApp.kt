@@ -6,13 +6,16 @@ import android.provider.Settings
 import de.mrxmrq.remotecontrol.core.crypto.KeystoreIdentity
 import de.mrxmrq.remotecontrol.core.data.SharedPreferencesPairedHostStore
 import de.mrxmrq.remotecontrol.core.network.connection.HostConnector
+import de.mrxmrq.remotecontrol.core.network.connectivity.AndroidNetworkMonitor
 import de.mrxmrq.remotecontrol.core.network.control.DeviceInfo
 import de.mrxmrq.remotecontrol.core.network.discovery.NsdHostDiscovery
 import kotlinx.coroutines.MainScope
 
 /** Holds the objects that live as long as the app process. */
 class RemoteControlApp : Application() {
-    val discovery by lazy { NsdHostDiscovery(this) }
+    private val networkMonitor by lazy { AndroidNetworkMonitor(this) }
+
+    val discovery by lazy { NsdHostDiscovery(this, networkMonitor) }
 
     val connector by lazy {
         HostConnector(
@@ -20,6 +23,7 @@ class RemoteControlApp : Application() {
             pairedHosts = SharedPreferencesPairedHostStore(this),
             identity = KeystoreIdentity::loadOrCreate,
             device = DeviceInfo(name = deviceName(), appVersion = appVersion()),
+            networkMonitor = networkMonitor,
             scope = MainScope()
         )
     }
