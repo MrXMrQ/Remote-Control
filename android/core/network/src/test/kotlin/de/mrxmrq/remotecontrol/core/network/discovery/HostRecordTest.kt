@@ -1,9 +1,9 @@
 package de.mrxmrq.remotecontrol.core.network.discovery
 
+import java.net.InetAddress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import java.net.InetAddress
 
 class HostRecordTest {
     private val id = "ab".repeat(32)

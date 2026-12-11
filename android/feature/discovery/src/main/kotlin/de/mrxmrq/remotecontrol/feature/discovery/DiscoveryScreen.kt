@@ -30,8 +30,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.mrxmrq.remotecontrol.core.network.discovery.DiscoveredHost
 import de.mrxmrq.remotecontrol.core.network.discovery.HostDiscovery
 import de.mrxmrq.remotecontrol.core.ui.RemoteControlTheme
-import kotlinx.coroutines.delay
 import java.net.InetAddress
+import kotlinx.coroutines.delay
 
 /** After this long without a result the screen shows a hint. */
 private const val HINT_DELAY_MS = 8_000L
