@@ -5,7 +5,7 @@ How the repository is checked, benchmarked and released with GitHub Actions. Fre
 | Part | Status |
 | --- | --- |
 | `ci.yml`, `CI result`, host | ✓ Active |
-| android | Planned (with the Android project) |
+| android | ✓ Active |
 | docs | Planned |
 | bench | Planned |
 | release | Planned |

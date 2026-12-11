@@ -6,3 +6,9 @@ host:
   - ".github/workflows/_host.yml"
   - ".github/workflows/ci.yml"
   - ".github/filters.yml"
+
+android:
+  - "android/**"
+  - ".github/workflows/_android.yml"
+  - ".github/workflows/ci.yml"
+  - ".github/filters.yml"
