@@ -3,8 +3,10 @@ package de.mrxmrq.remotecontrol.core.network.connection
 import android.util.Log
 import de.mrxmrq.remotecontrol.core.crypto.DeviceIdentity
 import de.mrxmrq.remotecontrol.core.crypto.hexToBytes
+import de.mrxmrq.remotecontrol.core.data.Endpoint
 import de.mrxmrq.remotecontrol.core.data.PairedHost
 import de.mrxmrq.remotecontrol.core.data.PairedHostStore
+import de.mrxmrq.remotecontrol.core.network.connectivity.NetworkMonitor
 import de.mrxmrq.remotecontrol.core.network.control.CertificateRejectedException
 import de.mrxmrq.remotecontrol.core.network.control.ConnectionClosedException
 import de.mrxmrq.remotecontrol.core.network.control.ControlConnection
@@ -18,28 +20,35 @@ import de.mrxmrq.remotecontrol.core.network.pairing.PairingError
 import de.mrxmrq.remotecontrol.core.network.pairing.PairingState
 import de.mrxmrq.remotecontrol.core.protocol.ProtocolError
 import java.io.IOException
+import java.net.Inet4Address
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 sealed interface ConnectionState {
     /** No paired host: the user picks a PC to pair with. */
     data object Idle : ConnectionState
 
-    /** Waiting for a paired host to show up in the network. */
-    data class Searching(val hostName: String) : ConnectionState
+    /**
+     * Waiting for a paired host to show up in the network.
+     * [reconnecting]: the connection to it just dropped.
+     */
+    data class Searching(val hostName: String, val reconnecting: Boolean = false) :
+        ConnectionState
 
-    data class Connecting(val hostName: String) : ConnectionState
+    data class Connecting(val hostName: String, val reconnecting: Boolean = false) :
+        ConnectionState
 
     data class Pairing(val hostName: String, val step: PairingState) : ConnectionState
 
@@ -52,7 +61,7 @@ sealed interface ConnectionState {
 
 /**
  * Keeps the app connected to a paired host: pair once, then connect automatically
- * whenever a paired host shows up in the network.
+ * whenever a paired host shows up in the network, and again when the connection drops.
  *
  * All functions must be called on [scope]'s thread (the main thread in the app).
  */
@@ -61,6 +70,7 @@ class HostConnector(
     private val pairedHosts: PairedHostStore,
     private val identity: () -> DeviceIdentity,
     private val device: DeviceInfo,
+    private val networkMonitor: NetworkMonitor,
     private val scope: CoroutineScope
 ) {
     private val mutableState = MutableStateFlow(initialState())
@@ -97,7 +107,7 @@ class HostConnector(
                 ConnectionState.Pairing(host.name, PairingState.Failed(PairingError.Failed))
             return@switchTo
         }
-        var paired = false
+        var paired: PairedHost? = null
         try {
             val identity = try {
                 loadIdentity()
@@ -116,15 +126,19 @@ class HostConnector(
             mirror.cancel()
             mutableState.value = ConnectionState.Pairing(host.name, result)
             if (result !is PairingState.Done) return@switchTo
-            val pinned = PairedHost(host.id, connection.welcome.hostName.ifBlank { host.name })
+            val pinned = PairedHost(
+                host.id,
+                connection.welcome.hostName.ifBlank { host.name },
+                connection.endpoint()
+            )
             pairedHosts.put(pinned)
-            paired = true
+            paired = pinned
             stayConnected(pinned, connection)
         } finally {
             pairing = null
             connection.close()
         }
-        if (paired) autoConnect()
+        if (paired != null) autoConnect(dropped = paired)
     }
 
     /** The user typed the code shown on the PC. */
@@ -163,70 +177,138 @@ class HostConnector(
         }
     }
 
-    private suspend fun autoConnect() {
-        var rejections = 0
+    /** Connects to paired hosts until none is left. [dropped]: its connection just ended. */
+    private suspend fun autoConnect(dropped: PairedHost? = null) {
+        // The host whose connection just dropped, so the app shows it as reconnecting.
+        var lost = dropped
         while (true) {
-            val pinned = pairedHosts.all()
-            if (pinned.isEmpty()) {
+            val paired = pairedHosts.all()
+            if (paired.isEmpty()) {
                 mutableState.value = ConnectionState.Idle
                 return
             }
-            mutableState.value = ConnectionState.Searching(pinned.first().name)
-            val (host, pin) = discovery.hosts
-                .mapNotNull { hosts ->
-                    hosts.firstNotNullOfOrNull { host ->
-                        pinned.find { it.id == host.id }?.let {
-                            host to
-                                it
-                        }
-                    }
-                }
-                .first()
+            val (pin, connection) = when (val attempt = connectToPaired(paired, lost)) {
+                is Attempt.Connected -> attempt
 
-            mutableState.value = ConnectionState.Connecting(pin.name)
-            val connection = try {
-                ControlConnection.open(
-                    host.addresses,
-                    host.tcpPort,
-                    host.id.hexToBytes(),
-                    loadIdentity(),
-                    device
-                )
-            } catch (e: IdentityException) {
-                Log.w(TAG, "No device identity", e.cause)
-                delay(RETRY_DELAY_MS)
-                continue
-            } catch (e: CertificateRejectedException) {
-                // Twice in a row, so a network hiccup at the wrong moment does not remove the pairing.
-                if (++rejections < 2) continue
-                Log.i(TAG, "${pin.name} does not know this phone anymore", e)
-                pairedHosts.remove(pin.id)
-                continue
-            } catch (e: IOException) {
-                Log.w(TAG, "Connecting to ${pin.name} failed", e)
-                delay(RETRY_DELAY_MS)
-                continue
-            } catch (e: ProtocolError) {
-                Log.w(TAG, "${pin.name} refused the connection", e)
-                delay(RETRY_DELAY_MS)
-                continue
+                is Attempt.Rejected -> {
+                    Log.i(TAG, "${attempt.host.name} does not know this phone anymore")
+                    pairedHosts.remove(attempt.host.id)
+                    lost = null
+                    continue
+                }
             }
-            rejections = 0
             try {
                 if (!connection.welcome.paired) {
                     Log.i(TAG, "${pin.name} removed the pairing")
                     pairedHosts.remove(pin.id)
+                    lost = null
                     continue
                 }
-                val current = pin.copy(name = connection.welcome.hostName.ifBlank { pin.name })
+                val current = pin.copy(
+                    name = connection.welcome.hostName.ifBlank { pin.name },
+                    lastEndpoint = connection.endpoint()
+                )
                 if (current != pin) pairedHosts.put(current)
                 val closed = stayConnected(current, connection)
-                if (closed.byeReason == "revoked") pairedHosts.remove(pin.id)
+                lost = current
+                if (closed.byeReason == "revoked") {
+                    pairedHosts.remove(pin.id)
+                    lost = null
+                }
             } finally {
                 connection.close()
             }
         }
     }
+
+    private sealed interface Attempt {
+        data class Connected(val host: PairedHost, val connection: ControlConnection) : Attempt
+
+        /** The host refused this phone twice in a row: it removed the pairing. */
+        data class Rejected(val host: PairedHost) : Attempt
+    }
+
+    /**
+     * Connects to one of the [paired] hosts. Tries the address of the last connection at once,
+     * then what mDNS reports. Retries with [Backoff]; a network change or a new mDNS answer
+     * retries at once. Discovery runs only while searching, not while connected.
+     */
+    private suspend fun connectToPaired(paired: List<PairedHost>, lost: PairedHost?): Attempt =
+        coroutineScope {
+            val search = Search(paired, lost)
+            val watch = launch {
+                launch {
+                    discovery.hosts.collect {
+                        search.found = it
+                        search.changes.value++
+                    }
+                }
+                launch { networkMonitor.network.collect { search.changes.value++ } }
+            }
+            try {
+                search.run()
+            } finally {
+                watch.cancel()
+            }
+        }
+
+    private inner class Search(private val paired: List<PairedHost>, lost: PairedHost?) {
+        var found = emptyList<DiscoveredHost>()
+
+        /** Counts mDNS and network changes. */
+        val changes = MutableStateFlow(0)
+
+        private val reconnecting = lost != null
+        private val shownName = (lost ?: paired.first()).name
+        private val backoff = Backoff()
+        private val rejections = mutableMapOf<String, Int>()
+
+        suspend fun run(): Attempt {
+            while (true) {
+                val seen = changes.value
+                val targets = targets(paired, found)
+                for (target in targets) {
+                    mutableState.value = ConnectionState.Connecting(target.host.name, reconnecting)
+                    try {
+                        return Attempt.Connected(target.host, open(target))
+                    } catch (e: CertificateRejectedException) {
+                        // Twice in a row, so a network hiccup at the wrong moment does not
+                        // remove the pairing.
+                        val count = (rejections[target.host.id] ?: 0) + 1
+                        rejections[target.host.id] = count
+                        if (count >= 2) return Attempt.Rejected(target.host)
+                    } catch (e: IOException) {
+                        Log.w(TAG, "Connecting to ${target.host.name} failed: $e")
+                    } catch (e: ProtocolError) {
+                        Log.w(TAG, "${target.host.name} refused the connection", e)
+                    } catch (e: IdentityException) {
+                        Log.w(TAG, "No device identity", e.cause)
+                    }
+                }
+                mutableState.value = ConnectionState.Searching(shownName, reconnecting)
+                if (targets.isEmpty()) {
+                    // Nothing to try until mDNS or the network reports something.
+                    changes.first { it != seen }
+                    backoff.reset()
+                    continue
+                }
+                val changed = withTimeoutOrNull(backoff.next()) { changes.first { it != seen } }
+                if (changed != null) backoff.reset()
+            }
+        }
+    }
+
+    private fun ControlConnection.endpoint() =
+        hostAddress.hostAddress?.let { Endpoint(it, hostPort) }
+
+    private suspend fun open(target: Target): ControlConnection = ControlConnection.open(
+        target.addresses,
+        target.port,
+        target.host.id.hexToBytes(),
+        loadIdentity(),
+        device,
+        if (target.remembered) REMEMBERED_TIMEOUT_MS else ControlConnection.CONNECT_TIMEOUT_MS
+    )
 
     /** Starts the input session and shows the connection as connected until it closes. */
     private suspend fun stayConnected(
@@ -243,18 +325,39 @@ class HostConnector(
             Log.w(TAG, "Starting the session with ${host.name} failed", e)
             return ConnectionClosedException(cause = e)
         }
-        try {
-            mutableState.value = ConnectionState.Connected(host, connection, input)
+        return coroutineScope {
+            val watch = launch { closeOnNetworkChange(connection) }
             try {
-                // Feature modules take over these messages once they exist.
-                for (message in connection.incoming) Unit
-            } catch (e: ConnectionClosedException) {
-                return e
+                mutableState.value = ConnectionState.Connected(host, connection, input)
+                try {
+                    // Feature modules take over these messages once they exist.
+                    for (message in connection.incoming) Unit
+                } catch (e: ConnectionClosedException) {
+                    return@coroutineScope e
+                }
+                connection.awaitClosed()
+            } finally {
+                watch.cancel()
+                input.close()
             }
-            return connection.awaitClosed()
-        } finally {
-            input.close()
         }
+    }
+
+    /**
+     * Closes [connection] when the phone leaves the network it runs in, e.g. switches Wi-Fi.
+     * Without this the dead connection would only be noticed after the receive timeout.
+     * Only counts once the phone's address showed up in the default network: if the default is
+     * mobile data while the PC is reached over Wi-Fi, changes there do not matter.
+     */
+    private suspend fun closeOnNetworkChange(connection: ControlConnection) {
+        val local = connection.localAddress as? Inet4Address ?: return
+        var inside = false
+        networkMonitor.network.first { network ->
+            val now = network != null && local in network.addresses
+            (inside && !now).also { inside = now }
+        }
+        Log.i(TAG, "Network changed, reconnecting")
+        connection.close()
     }
 
     /** Loads or creates the Keystore key. Throws [IdentityException] if the Keystore fails. */
@@ -288,6 +391,9 @@ class HostConnector(
     private companion object {
         const val TAG = "HostConnector"
         const val RETRY_DELAY_MS = 2_000L
+
+        /** An address from the last connection may be gone; mDNS takes over then. */
+        const val REMEMBERED_TIMEOUT_MS = 1_500
 
         /** Time for pair.cancel to reach the host before the connection closes. */
         const val CANCEL_GRACE_MS = 300L

@@ -89,6 +89,11 @@ class ControlConnection private constructor(
     /** Address the connection goes to; UDP motion goes to the same host. */
     val hostAddress: InetAddress = socket.inetAddress
 
+    val hostPort: Int = socket.port
+
+    /** The phone's own address in this connection. */
+    val localAddress: InetAddress = socket.localAddress
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val nextId = AtomicInteger(HELLO_ID + 1)
     private val pending = ConcurrentHashMap<Int, CompletableDeferred<Message>>()
@@ -205,10 +210,11 @@ class ControlConnection private constructor(
 
     companion object {
         private const val HELLO_ID = 1
-        private const val CONNECT_TIMEOUT_MS = 3_000
+        const val CONNECT_TIMEOUT_MS = 3_000
 
         /**
          * Connects to the first reachable address and exchanges hello and welcome.
+         * [connectTimeoutMs] applies to each address.
          * Only a host with the certificate fingerprint [hostFp] is accepted.
          * With [identity] the app presents its certificate, which a paired host knows.
          *
@@ -220,7 +226,8 @@ class ControlConnection private constructor(
             port: Int,
             hostFp: ByteArray,
             identity: DeviceIdentity?,
-            device: DeviceInfo
+            device: DeviceInfo,
+            connectTimeoutMs: Int = CONNECT_TIMEOUT_MS
         ): ControlConnection {
             // Not cancellable while connecting (bounded by timeouts), so an open connection is never lost.
             val connection = withContext(NonCancellable + Dispatchers.IO) {
@@ -231,7 +238,8 @@ class ControlConnection private constructor(
                             InetSocketAddress(address, port),
                             hostFp,
                             identity,
-                            device
+                            device,
+                            connectTimeoutMs
                         )
                     } catch (e: CertificateRejectedException) {
                         throw e
@@ -254,13 +262,14 @@ class ControlConnection private constructor(
             address: InetSocketAddress,
             hostFp: ByteArray,
             identity: DeviceIdentity?,
-            device: DeviceInfo
+            device: DeviceInfo,
+            connectTimeoutMs: Int
         ): ControlConnection {
             val tls = PinnedTls(hostFp, identity)
             val raw = Socket()
             try {
                 raw.tcpNoDelay = true
-                raw.connect(address, CONNECT_TIMEOUT_MS)
+                raw.connect(address, connectTimeoutMs)
                 raw.soTimeout = Protocol.RECEIVE_TIMEOUT_MS
                 val socket = tls.socketFactory.createSocket(
                     raw,

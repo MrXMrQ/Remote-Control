@@ -2,13 +2,14 @@ package de.mrxmrq.remotecontrol.core.network.discovery
 
 import android.annotation.TargetApi
 import android.content.Context
-import android.net.ConnectivityManager
-import android.net.Network
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import android.util.Log
+import de.mrxmrq.remotecontrol.core.network.connectivity.NetworkMonitor
 import de.mrxmrq.remotecontrol.core.protocol.Protocol
+import java.util.concurrent.Executor
+import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -24,44 +25,28 @@ import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.concurrent.Executor
-import kotlin.coroutines.resume
 
 /**
  * [HostDiscovery] with Android's NsdManager (mDNS / DNS-SD).
  *
- * - Restarts when the default network changes, e.g. when the phone joins a Wi-Fi.
+ * - Restarts when the default network or the phone's address in it changes.
  * - Android 14+: watches each found service, so address changes arrive without a restart.
  * - Older versions resolve one service at a time, as NsdManager allows only one resolve there.
  * - Android 17+ needs the ACCESS_LOCAL_NETWORK runtime permission. Without it nothing is found.
  */
-class NsdHostDiscovery(context: Context) : HostDiscovery {
+class NsdHostDiscovery(context: Context, private val networkMonitor: NetworkMonitor) :
+    HostDiscovery {
     private val nsd = context.getSystemService(NsdManager::class.java)
-    private val connectivity = context.getSystemService(ConnectivityManager::class.java)
 
     // All discovery state lives on this one thread, so it needs no locks.
     private val confined = Dispatchers.Default.limitedParallelism(1)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override val hosts: Flow<List<DiscoveredHost>> =
-        defaultNetwork()
+        networkMonitor.network
             .flatMapLatest { network -> if (network == null) flowOf(emptyList()) else discover() }
             .distinctUntilChanged()
             .flowOn(confined)
-
-    private fun defaultNetwork(): Flow<Network?> = callbackFlow {
-        val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                trySend(network)
-            }
-
-            override fun onLost(network: Network) {
-                trySend(null)
-            }
-        }
-        connectivity.registerDefaultNetworkCallback(callback)
-        awaitClose { connectivity.unregisterNetworkCallback(callback) }
-    }.distinctUntilChanged()
 
     private fun discover(): Flow<List<DiscoveredHost>> = callbackFlow {
         val events = Channel<Event>(Channel.UNLIMITED)
@@ -176,9 +161,11 @@ class NsdHostDiscovery(context: Context) : HostDiscovery {
             }
             when (result) {
                 is Resolve.Done -> return result.info
+
                 is Resolve.Failed -> if (result.errorCode != NsdManager.FAILURE_ALREADY_ACTIVE) {
                     return null
                 }
+
                 null -> Unit
             }
             delay(RETRY_DELAY_MS / 4)
