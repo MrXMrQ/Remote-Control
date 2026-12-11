@@ -4,7 +4,7 @@ Android app for Remote Control. Kotlin, Jetpack Compose with Material 3, min SDK
 
 | Status |
 | --- |
-| Finds PCs (mDNS), pairs once with a 6 digit code, then connects automatically. Control follows in v0.1.0 |
+| Finds PCs (mDNS), pairs once with a 6 digit code, then connects automatically. Touchpad and keyboard |
 
 ---
 

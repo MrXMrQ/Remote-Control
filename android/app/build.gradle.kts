@@ -17,6 +17,7 @@ dependencies {
     implementation(projects.core.data)
     implementation(projects.core.ui)
     implementation(projects.feature.discovery)
+    implementation(projects.feature.keyboard)
     implementation(projects.feature.pairing)
     implementation(projects.feature.touchpad)
     implementation(libs.androidx.activity.compose)

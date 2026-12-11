@@ -3,8 +3,5 @@
     <string name="touchpad_left">Left</string>
     <string name="touchpad_middle">Middle</string>
     <string name="touchpad_right">Right</string>
-    <string name="touchpad_unpair">Remove pairing</string>
-    <string name="touchpad_unpair_title">Remove the pairing with %1$s?</string>
-    <string name="touchpad_cancel">Cancel</string>
     <string name="touchpad_reconnecting">Connection lost. Reconnecting…</string>
 </resources>
