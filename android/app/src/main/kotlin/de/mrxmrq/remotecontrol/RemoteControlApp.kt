@@ -9,6 +9,7 @@ import de.mrxmrq.remotecontrol.core.network.connection.HostConnector
 import de.mrxmrq.remotecontrol.core.network.connectivity.AndroidNetworkMonitor
 import de.mrxmrq.remotecontrol.core.network.control.DeviceInfo
 import de.mrxmrq.remotecontrol.core.network.discovery.NsdHostDiscovery
+import de.mrxmrq.remotecontrol.core.network.input.KeyboardInput
 import kotlinx.coroutines.MainScope
 
 /** Holds the objects that live as long as the app process. */
@@ -22,7 +23,11 @@ class RemoteControlApp : Application() {
             discovery = discovery,
             pairedHosts = SharedPreferencesPairedHostStore(this),
             identity = KeystoreIdentity::loadOrCreate,
-            device = DeviceInfo(name = deviceName(), appVersion = appVersion()),
+            device = DeviceInfo(
+                name = deviceName(),
+                appVersion = appVersion(),
+                modules = mapOf(KeyboardInput.MODULE to KeyboardInput.VERSION)
+            ),
             networkMonitor = networkMonitor,
             scope = MainScope()
         )
