@@ -111,7 +111,7 @@ class Keyboard:
         if self._watcher is None:
             return
         self._editable = editable
-        log.info("Keyboard focus: %s", "text field" if editable else "no text field")
+        log.debug("Keyboard focus: %s", "text field" if editable else "no text field")
         for conn in self._watchers:
             task = asyncio.create_task(_send_focus(conn, editable))
             self._tasks.add(task)

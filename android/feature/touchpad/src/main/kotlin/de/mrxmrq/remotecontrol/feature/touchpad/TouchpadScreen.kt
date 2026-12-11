@@ -32,6 +32,8 @@ import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import de.mrxmrq.remotecontrol.core.network.input.ButtonAction
@@ -114,10 +116,16 @@ private fun KeepScreenOnWithFastTouch() {
 
 @Composable
 private fun TouchSurface(pointer: PointerInput, modifier: Modifier = Modifier) {
+    val trail = rememberTouchTrail()
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .touchTrail(
+                trail,
+                color = MaterialTheme.colorScheme.primary,
+                background = MaterialTheme.colorScheme.surfaceContainerHigh
+            )
             // Keeps the system back gesture from taking swipes that start at the screen edge.
             .systemGestureExclusion()
             .pointerInput(pointer) {
@@ -133,6 +141,9 @@ private fun TouchSurface(pointer: PointerInput, modifier: Modifier = Modifier) {
                                 val x = change.position.x * dpPerPx
                                 val y = change.position.y * dpPerPx
                                 timeMs = change.uptimeMillis
+                                if (change.pressed) {
+                                    trail.add(id, change.position.x, change.position.y, timeMs)
+                                }
                                 when {
                                     change.changedToDownIgnoreConsumed() ->
                                         gestures.down(id, x, y, timeMs)
@@ -170,6 +181,7 @@ private fun ClickButton(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .fillMaxSize()
+            .semantics { contentDescription = label }
             .clip(RoundedCornerShape(16.dp))
             .background(if (pressed) colors.secondaryContainer else colors.surfaceContainerHigh)
             .pointerInput(pointer, button) {
@@ -186,7 +198,10 @@ private fun ClickButton(
                 }
             }
     ) {
-        Text(label, style = MaterialTheme.typography.labelLarge)
+        MouseButtonIcon(
+            button = button,
+            color = if (pressed) colors.onSecondaryContainer else colors.onSurfaceVariant
+        )
     }
 }
 
