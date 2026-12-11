@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Remote Control</string>
+    <string name="feature_remote">Remote control</string>
+    <string name="back">Back</string>
+    <string name="more">More</string>
+    <string name="unpair">Remove pairing</string>
+    <string name="unpair_title">Remove the pairing with %1$s?</string>
+    <string name="cancel">Cancel</string>
 </resources>

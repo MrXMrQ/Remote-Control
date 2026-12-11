@@ -43,7 +43,7 @@ async def serve(port: int) -> None:
     Pairing(server, ConsoleCodeDisplay())
     Sessions(server, engine)
     Pointer(server, engine, directory / SETTINGS_FILE)
-    Keyboard(server, engine)
+    Keyboard(server, engine, rc_input.FocusWatcher)
     await server.start()
     log.info("Listening on port %d, host fingerprint %s", server.port, host_identity.fp.hex())
     announcer = Announcer(host_identity.fp, server.port, engine.port)

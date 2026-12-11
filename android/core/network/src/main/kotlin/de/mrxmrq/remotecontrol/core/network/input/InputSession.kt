@@ -4,6 +4,7 @@ import android.util.Log
 import de.mrxmrq.remotecontrol.core.network.control.ControlConnection
 import de.mrxmrq.remotecontrol.core.protocol.Message
 import de.mrxmrq.remotecontrol.core.protocol.ProtocolError
+import de.mrxmrq.remotecontrol.core.protocol.boolean
 import de.mrxmrq.remotecontrol.core.protocol.bytes
 import de.mrxmrq.remotecontrol.core.protocol.int
 import de.mrxmrq.remotecontrol.core.protocol.jsonData
@@ -17,8 +18,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 
 enum class PointerButton(val wire: String) { Left("left"), Right("right"), Middle("middle") }
 
@@ -34,16 +40,21 @@ interface PointerInput {
 }
 
 /**
- * A session on a paired control connection, see docs/PROTOCOL.md (Session, Pointer).
- * Motion goes over encrypted UDP, buttons over the control connection, in the order called.
+ * A session on a paired control connection, see docs/PROTOCOL.md (Session, Pointer, Keyboard).
+ * Motion goes over encrypted UDP, buttons and keys over the control connection, in the order
+ * called.
  */
 class InputSession private constructor(
     private val connection: ControlConnection,
     private val sender: MotionSender
-) : PointerInput {
+) : PointerInput,
+    KeyboardInput {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val outgoing = Channel<Message>(Channel.UNLIMITED)
     private val rekeying = AtomicBoolean(false)
+    private val editable = MutableStateFlow(false)
+
+    override val focusEditable: StateFlow<Boolean> = editable.asStateFlow()
 
     init {
         scope.launch {
@@ -67,6 +78,34 @@ class InputSession private constructor(
             "after" to sender.lastSeq
         )
         outgoing.trySend(Message("pointer.button", data))
+    }
+
+    override fun key(code: String, action: KeyAction) {
+        outgoing.trySend(Message("keyboard.key", jsonData("code" to code, "action" to action.wire)))
+    }
+
+    override fun combo(codes: List<String>) {
+        if (codes.isEmpty()) return
+        val data = jsonData("codes" to JsonArray(codes.map(::JsonPrimitive)))
+        outgoing.trySend(Message("keyboard.combo", data))
+    }
+
+    override fun text(text: String) {
+        for (chunk in text.chunkedByCodePoints(KeyboardInput.MAX_TEXT)) {
+            outgoing.trySend(Message("keyboard.text", jsonData("text" to chunk)))
+        }
+    }
+
+    override fun watchFocus(on: Boolean) {
+        if (!on) editable.value = false
+        outgoing.trySend(Message("keyboard.watch", jsonData("focus" to on)))
+    }
+
+    /** Takes a message from the host that is not a reply, e.g. `keyboard.focus`. */
+    fun receive(message: Message) {
+        when (message.type) {
+            "keyboard.focus" -> editable.value = message.data.boolean("editable") == true
+        }
     }
 
     fun close() {

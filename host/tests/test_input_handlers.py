@@ -1,4 +1,5 @@
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -102,3 +103,38 @@ async def test_keyboard(
         ("combo", ["ControlLeft", "KeyC"]),
         ("text", "Hallo ä"),
     ]
+
+
+class FakeWatcher:
+    def __init__(self, callback: Callable[[bool], None]) -> None:
+        self.callback = callback
+        self.stopped = False
+        callback(False)
+
+    def stop(self) -> None:
+        self.stopped = True
+
+
+async def test_keyboard_focus_is_sent_while_watched(
+    server: ControlServer, client_cert: ClientCert, engine: RecordingEngine
+) -> None:
+    watchers: list[FakeWatcher] = []
+
+    def watch(callback: Callable[[bool], None]) -> FakeWatcher:
+        watchers.append(FakeWatcher(callback))
+        return watchers[-1]
+
+    Keyboard(server, engine, watch)
+    client = await paired_client(server, client_cert)
+    assert watchers == []
+
+    await client.send("keyboard.watch", {"focus": True})
+    assert (await client.receive()).data == {"editable": False}
+    watchers[0].callback(True)
+    focus = await client.receive()
+    assert (focus.type, focus.data) == ("keyboard.focus", {"editable": True})
+
+    await client.send("keyboard.watch", {"focus": False})
+    await client.send("keyboard.watch", {"focus": "yes"}, id_=1)
+    assert (await client.receive()).data["code"] == "invalid_message"
+    assert watchers[0].stopped

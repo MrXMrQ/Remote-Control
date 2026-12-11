@@ -2,6 +2,7 @@ package de.mrxmrq.remotecontrol.core.protocol
 
 import java.util.Base64
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -85,7 +86,7 @@ fun jsonData(vararg fields: Pair<String, Any?>): JsonObject = buildJsonObject {
             is Number -> put(key, value)
             is Boolean -> put(key, value)
             is ByteArray -> put(key, Base64.getEncoder().encodeToString(value))
-            is JsonObject -> put(key, value)
+            is JsonElement -> put(key, value)
             else -> throw IllegalArgumentException("Unsupported value for $key")
         }
     }

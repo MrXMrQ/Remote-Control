@@ -14,6 +14,7 @@ import de.mrxmrq.remotecontrol.core.network.control.DeviceInfo
 import de.mrxmrq.remotecontrol.core.network.discovery.DiscoveredHost
 import de.mrxmrq.remotecontrol.core.network.discovery.HostDiscovery
 import de.mrxmrq.remotecontrol.core.network.input.InputSession
+import de.mrxmrq.remotecontrol.core.network.input.KeyboardInput
 import de.mrxmrq.remotecontrol.core.network.input.PointerInput
 import de.mrxmrq.remotecontrol.core.network.pairing.PairingClient
 import de.mrxmrq.remotecontrol.core.network.pairing.PairingError
@@ -52,10 +53,12 @@ sealed interface ConnectionState {
 
     data class Pairing(val hostName: String, val step: PairingState) : ConnectionState
 
+    /** [keyboard] is null if the host or the app lacks the keyboard module. */
     data class Connected(
         val host: PairedHost,
         val connection: ControlConnection,
-        val pointer: PointerInput
+        val pointer: PointerInput,
+        val keyboard: KeyboardInput?
     ) : ConnectionState
 }
 
@@ -298,6 +301,10 @@ class HostConnector(
         }
     }
 
+    /** A module is active when both sides list it, see docs/PROTOCOL.md (Core). */
+    private fun ControlConnection.isActive(module: String) =
+        module in device.modules && module in welcome.modules
+
     private fun ControlConnection.endpoint() =
         hostAddress.hostAddress?.let { Endpoint(it, hostPort) }
 
@@ -328,10 +335,10 @@ class HostConnector(
         return coroutineScope {
             val watch = launch { closeOnNetworkChange(connection) }
             try {
-                mutableState.value = ConnectionState.Connected(host, connection, input)
+                val keyboard = input.takeIf { connection.isActive(KeyboardInput.MODULE) }
+                mutableState.value = ConnectionState.Connected(host, connection, input, keyboard)
                 try {
-                    // Feature modules take over these messages once they exist.
-                    for (message in connection.incoming) Unit
+                    for (message in connection.incoming) input.receive(message)
                 } catch (e: ConnectionClosedException) {
                     return@coroutineScope e
                 }
