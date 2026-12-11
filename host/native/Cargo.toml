@@ -20,6 +20,13 @@ windows-sys = { version = "0.101", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_System_Threading",
 ] }
+# COM interfaces (UI Automation) for the focus watcher; windows-sys has no COM.
+windows = { version = "0.101", features = [
+    "Win32_System_Com",
+    "Win32_System_Threading",
+    "Win32_UI_Accessibility",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [profile.release]
 lto = "fat"

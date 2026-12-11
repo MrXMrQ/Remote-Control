@@ -364,10 +364,13 @@ Keys are named by the `code` values of the [W3C UI Events KeyboardEvent code](ht
 | `keyboard.key` | `{"code": "Enter", "action": "press"}`, `action` is `down`, `up` or `press` | Single keys, held keys |
 | `keyboard.combo` | `{"codes": ["ControlLeft", "KeyC"]}` | Presses in order, releases in reverse order, as one unit |
 | `keyboard.text` | `{"text": "Hallo"}`, up to 4096 characters | Text, independent of the PC keyboard layout |
+| `keyboard.watch` | `{"focus": true}` | App asks for focus reports, `false` ends them |
+| `keyboard.focus` | `{"editable": true}`, host → app | A text field on the PC has the focus (`true`) or lost it |
 
 - `keyboard.text` is typed as Unicode input, so umlauts and emoji work on every layout. Shortcuts need `keyboard.combo` instead, because Unicode input does not trigger them.
 - Sticky modifiers in the app are sent as one `keyboard.combo`, so a lost connection cannot leave a modifier pressed.
 - Keys pressed with `down` are released when the session ends.
+- The host sends `keyboard.focus` right after `keyboard.watch` and then on every change, until the app stops watching or disconnects. It only watches the focus while an app asks, so it costs nothing otherwise. The app opens its keyboard on `true`.
 
 ---
 

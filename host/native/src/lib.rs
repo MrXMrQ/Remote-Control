@@ -5,6 +5,7 @@
 //! wire format in `docs/PROTOCOL.md`.
 
 pub mod engine;
+pub mod focus;
 pub mod keys;
 pub mod packet;
 pub mod sink;
@@ -12,11 +13,13 @@ pub mod tracker;
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
+use std::sync::Mutex;
 
 use pyo3::exceptions::{PyOSError, PyValueError};
 use pyo3::prelude::*;
 
 use engine::{Action, ButtonAction, Command, Engine};
+use focus::FocusWatcher;
 use keys::Key;
 use packet::{Cipher, Motion};
 use sink::{Button, NullSink, system_sink};
@@ -202,6 +205,38 @@ impl PyEngine {
     }
 }
 
+/// Watches whether a text field on the PC has the keyboard focus, see `focus.rs`.
+/// `callback(editable)` runs on the watcher thread.
+#[pyclass(name = "FocusWatcher", module = "remote_control.rc_input", frozen)]
+struct PyFocusWatcher {
+    inner: Mutex<Option<FocusWatcher>>,
+}
+
+#[pymethods]
+impl PyFocusWatcher {
+    #[new]
+    fn new(callback: Py<PyAny>) -> PyResult<Self> {
+        let watcher = FocusWatcher::start(move |editable| {
+            Python::attach(|py| {
+                if let Err(e) = callback.call1(py, (editable,)) {
+                    e.print(py);
+                }
+            })
+        })
+        .map_err(|e| PyOSError::new_err(e.to_string()))?;
+        Ok(Self {
+            inner: Mutex::new(Some(watcher)),
+        })
+    }
+
+    /// Stops watching. The callback is not called after this returns.
+    fn stop(&self, py: Python<'_>) {
+        let watcher = self.inner.lock().ok().and_then(|mut inner| inner.take());
+        // Without the GIL, so a callback that waits for it can finish.
+        py.detach(|| drop(watcher));
+    }
+}
+
 /// Builds an encrypted motion packet as the app sends it. For tests and tools.
 #[pyfunction]
 #[pyo3(signature = (key, session_id, seq, x, y, scroll_x = 0, scroll_y = 0, time_us = 0))]
@@ -233,6 +268,7 @@ fn rc_input(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(version, m)?)?;
     m.add_function(wrap_pyfunction!(seal_motion, m)?)?;
     m.add_class::<PyEngine>()?;
+    m.add_class::<PyFocusWatcher>()?;
     Ok(())
 }
 
