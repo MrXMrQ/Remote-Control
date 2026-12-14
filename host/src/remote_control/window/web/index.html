@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'">
+<title>Remote Control</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="layout">
+  <nav class="sidebar" aria-label="Main">
+    <div class="host">
+      <span id="status-dot" class="dot"></span>
+      <div>
+        <div id="host-name" class="host-name">Remote Control</div>
+        <div id="host-summary" class="muted small">Starting</div>
+      </div>
+    </div>
+    <button class="nav" data-page="devices" aria-current="page">Devices</button>
+    <button class="nav" data-page="pair">Pair a phone</button>
+    <button class="nav" data-page="settings">Settings</button>
+    <div class="grow"></div>
+    <div id="host-version" class="muted small footer"></div>
+  </nav>
+
+  <main>
+    <section id="page-devices" class="page">
+      <header class="page-head">
+        <div>
+          <h1>Devices</h1>
+          <p class="muted">Phones paired with this PC. They connect on their own when the app is open.</p>
+        </div>
+        <button class="btn primary" data-goto="pair">Pair a phone</button>
+      </header>
+      <div id="device-list" class="list"></div>
+      <div id="no-devices" class="empty" hidden>No paired phones yet. Click "Pair a phone" to add one.</div>
+    </section>
+
+    <section id="page-pair" class="page" hidden>
+      <h1>Pair a phone</h1>
+      <p class="muted">You only do this once per phone.</p>
+      <div class="pair">
+        <ol class="card steps">
+          <li>Install the Remote Control app on your phone.</li>
+          <li>Connect the phone to the same Wi-Fi as this PC.</li>
+          <li>Open the app and tap <b id="pair-host">this PC</b>.</li>
+          <li>Enter the code that appears here.</li>
+        </ol>
+        <div class="card pair-state">
+          <div id="pair-idle" class="center">
+            <div class="spinner" aria-hidden="true"></div>
+            <div class="strong">Waiting for a phone</div>
+            <div class="muted small">This PC is visible in the app now.</div>
+          </div>
+          <div id="pair-code" class="center" hidden>
+            <div id="pair-name" class="muted"></div>
+            <div id="pair-digits" class="code"></div>
+            <div class="muted small">Enter this code on the phone · <span id="pair-left"></span> s left</div>
+            <div class="bar"><div id="pair-bar"></div></div>
+          </div>
+          <div id="pair-done" class="center" hidden>
+            <svg width="40" height="40" viewBox="0 0 40 40" role="img" aria-label="Paired"><circle cx="20" cy="20" r="19" class="ok-bg"></circle><path d="M12 20.5l5.5 5.5L28.5 14" fill="none" class="ok-fg" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+            <div id="pair-done-text" class="strong"></div>
+            <button class="btn primary" data-goto="devices">Show devices</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="page-settings" class="page" hidden>
+      <h1>Settings</h1>
+      <div class="card settings">
+        <div id="setting-list"></div>
+        <div class="row">
+          <div class="grow">
+            <div class="label">Logs</div>
+            <div class="muted small">Helpful when something does not work</div>
+          </div>
+          <button id="open-logs" class="btn">Open folder</button>
+        </div>
+      </div>
+      <p class="muted small">Mouse speed and scrolling are set in the app on each phone.</p>
+    </section>
+  </main>
+</div>
+
+<template id="device-row">
+  <div class="card row device">
+    <div class="badge" aria-hidden="true"><svg width="18" height="26" viewBox="0 0 18 26"><rect x="1" y="1" width="16" height="24" rx="3" fill="none" stroke="#fff" stroke-width="2"></rect><circle cx="9" cy="20.5" r="1.4" fill="#fff"></circle></svg></div>
+    <div class="grow">
+      <div class="label name"></div>
+      <div class="muted small detail"></div>
+    </div>
+    <span class="pill"></span>
+    <button class="btn danger remove">Remove</button>
+  </div>
+</template>
+
+<template id="setting-row">
+  <div class="row">
+    <div class="grow">
+      <div class="label"></div>
+      <div class="muted small hint"></div>
+    </div>
+    <button class="switch" role="switch"><span></span></button>
+  </div>
+</template>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -20,7 +20,9 @@ host/
 │   ├── input/            Python side of the input path
 │   ├── modules/          One package per feature
 │   ├── platform/win32/   ctypes bindings for Win32 and WinRT
-│   └── tray/             Tray icon, pairing window, settings
+│   ├── tray/             Tray icon and menu
+│   ├── window/           Window process (pywebview), page in web/
+│   └── desktop.py        Wires host, tray and window together
 ├── native/               Rust crate rc_input: UDP, decryption, input loop, SendInput
 │   ├── src/
 │   └── Cargo.toml
@@ -57,9 +59,9 @@ The host keeps its certificate, key and paired devices in `%APPDATA%\RemoteContr
 
 | Entry | Function |
 | --- | --- |
-| Icon | Grey: waiting for a phone · Blue: phone connected |
+| Icon | Grey: waiting for a phone · Blue: phone connected. Left click opens the window |
 | Paired devices | Lists devices, `Remove` deletes the pairing |
 | Settings → Start with Windows | Entry under `HKCU\…\Run`, starts without a console window |
 | Quit | Stops the host |
 
-The pairing code shows up in a small window while a phone pairs. Only one host runs per Windows user.
+The window (devices, pairing, settings) runs as its own process only while it is open, so it costs nothing when closed. Its page lives in `window/web/`: plain HTML, CSS and JS, no build step. When a phone starts pairing, the window opens and shows the code. Only one host runs per Windows user.

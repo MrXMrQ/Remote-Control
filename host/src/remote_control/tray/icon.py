@@ -7,26 +7,17 @@ event loop. `update` may be called from any thread.
 import logging
 import os
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from pathlib import Path
 
 import pystray
 
+from remote_control.core.settings import Setting
 from remote_control.core.status import Device, HostStatus
 from remote_control.tray.images import status_icon
 
 log = logging.getLogger(__name__)
 
 APP_NAME = "Remote Control"
-
-
-@dataclass(frozen=True, slots=True)
-class Setting:
-    """On/off entry in the settings submenu, e.g. start with Windows."""
-
-    label: str
-    get: Callable[[], bool]
-    set: Callable[[bool], None]
 
 
 class Tray:
@@ -36,12 +27,14 @@ class Tray:
         *,
         remove_device: Callable[[bytes], None],
         quit: Callable[[], None],
+        open_window: Callable[[], None] | None = None,
         settings: Sequence[Setting] = (),
         log_dir: Path | None = None,
     ) -> None:
         self._status = status
         self._remove_device = remove_device
         self._quit = quit
+        self._open_window = open_window
         self._settings = settings
         self._log_dir = log_dir
         self._icon = pystray.Icon(
@@ -76,7 +69,12 @@ class Tray:
 
     def _items(self) -> list[pystray.MenuItem]:
         status = self._status
+        opener = []
+        if self._open_window is not None:
+            # Default item: a left click on the icon runs it
+            opener = [pystray.MenuItem("Open Remote Control", self._on_open, default=True)]
         return [
+            *opener,
             pystray.MenuItem(f"{status.host_name} · {status.summary()}", None, enabled=False),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Paired devices", pystray.Menu(*self._device_items(status.devices))),
@@ -125,6 +123,14 @@ class Tray:
     def _open_logs(self) -> None:
         if self._log_dir is not None:
             os.startfile(self._log_dir)  # type: ignore[attr-defined]  # Windows only
+
+    def refresh(self) -> None:
+        """Rebuilds the menu, e.g. after a setting changed elsewhere."""
+        self._icon.update_menu()
+
+    def _on_open(self) -> None:
+        if self._open_window is not None:
+            self._open_window()
 
     def _on_quit(self) -> None:
         self._quit()

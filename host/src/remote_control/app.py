@@ -8,9 +8,7 @@ import argparse
 import asyncio
 import contextlib
 import logging
-import socket
 import sys
-import threading
 from collections.abc import Callable
 from pathlib import Path
 
@@ -37,7 +35,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="TCP and UDP port")
     parser.add_argument("--no-tray", action="store_true", help="console only, no tray icon")
     parser.add_argument("--check", action="store_true", help="load everything, then exit")
+    parser.add_argument("--window", action="store_true", help=argparse.SUPPRESS)  # child process
     args = parser.parse_args(argv)
+
+    if args.window:
+        from remote_control.window.main import run
+
+        return run()
 
     if args.check:
         logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -48,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
         from remote_control.platform.win32 import instance
 
         if not instance.acquire():  # checked first, so only one process writes the log
-            _alert("Remote Control is already running. Look for its icon in the tray.")
+            alert("Remote Control is already running. Look for its icon in the tray.")
             return 1
     directory = data_dir()
     log_dir = logs.setup(directory)
@@ -59,49 +63,9 @@ def main(argv: list[str] | None = None) -> int:
         with contextlib.suppress(KeyboardInterrupt):
             asyncio.run(host.run())
         return 0 if host.error is None else 1
-    return run_with_tray(directory, log_dir, args.port)
+    from remote_control.desktop import run_desktop
 
-
-def run_with_tray(directory: Path, log_dir: Path, port: int) -> int:
-    from remote_control.tray.icon import Setting, Tray
-    from remote_control.tray.pairing_window import PairingWindow
-
-    settings: list[Setting] = []
-    if sys.platform == "win32":
-        from remote_control.platform.win32 import autostart, ui
-
-        ui.enable_dpi_awareness()
-        autostart.refresh()
-        settings.append(Setting("Start with Windows", autostart.is_enabled, autostart.set_enabled))
-
-    status = HostStatus(socket.gethostname())
-    tray = Tray(
-        status,
-        remove_device=lambda fp: host.remove_device(fp),
-        quit=lambda: host.stop(),
-        settings=settings,
-        log_dir=log_dir,
-    )
-    host = Host(directory, port, PairingWindow(fallback=tray.notify), on_status=tray.update)
-
-    def run_host() -> None:
-        try:
-            asyncio.run(host.run())
-        finally:
-            tray.stop()  # the tray ends with the host, also after a crash
-
-    if sys.platform == "win32":
-        ui.on_console_stop(host.stop)  # Ctrl+C when started from a terminal
-
-    thread = threading.Thread(target=run_host, name="host")
-    tray.run(on_ready=thread.start)  # start the host once the tray can be stopped
-    host.stop()
-    if thread.ident is not None:  # started
-        thread.join()
-    if host.error is not None:
-        _alert(f"Remote Control stopped: {host.error}\n\nDetails: {log_dir}")
-        return 1
-    return 0
+    return run_desktop(directory, log_dir, args.port)
 
 
 class Host:
@@ -194,8 +158,11 @@ class Host:
 
 
 def status_of(server: ControlServer) -> HostStatus:
-    connected = {conn.peer_fp for conn in server.paired()}
-    devices = tuple(Device(pin.fp, pin.name, pin.fp in connected) for pin in server.pins.all())
+    addresses = {conn.peer_fp: conn.address.rpartition(":")[0] for conn in server.paired()}
+    devices = tuple(
+        Device(pin.fp, pin.name, pin.fp in addresses, pin.paired_at, addresses.get(pin.fp, ""))
+        for pin in server.pins.all()
+    )
     return HostStatus(server.host_name, devices)
 
 
@@ -209,7 +176,7 @@ class ConsoleCodeDisplay:
         print("Pairing ended.")
 
 
-def _alert(text: str) -> None:
+def alert(text: str) -> None:
     """Message box on Windows, since autostart has no console. Logged in any case."""
     log.warning(text)
     if sys.platform == "win32":
