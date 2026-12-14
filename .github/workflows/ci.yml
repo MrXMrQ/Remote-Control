@@ -21,6 +21,7 @@ jobs:
       pull-requests: read
     outputs:
       host: ${{ steps.filter.outputs.host }}
+      native: ${{ steps.filter.outputs.native }}
       android: ${{ steps.filter.outputs.android }}
     steps:
       - uses: actions/checkout@v5
@@ -34,6 +35,15 @@ jobs:
     if: needs.changes.outputs.host == 'true'
     uses: ./.github/workflows/_host.yml
 
+  # Hot path benchmarks, base against PR. Pull requests only.
+  bench:
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.native == 'true'
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: ./.github/workflows/_bench.yml
+
   android:
     needs: changes
     if: needs.changes.outputs.android == 'true'
@@ -43,7 +53,7 @@ jobs:
   result:
     name: CI result
     if: always()
-    needs: [changes, host, android]
+    needs: [changes, host, bench, android]
     runs-on: ubuntu-latest
     steps:
       - name: Fail if a job failed or was cancelled
