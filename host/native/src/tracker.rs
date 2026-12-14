@@ -36,23 +36,30 @@ const WHEEL_PER_DP: f32 = 3.0;
 /// Totals are sent in 1/256 dp.
 const UNITS_PER_DP: f32 = 256.0;
 
-/// Deltas to inject for one packet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Output {
-    pub dx: i32,
-    pub dy: i32,
+/// Deltas of one packet in pixels and wheel units, before rounding.
+/// The jitter buffer keeps the sub pixel remainder.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Delta {
+    pub dx: f32,
+    pub dy: f32,
     /// Positive scrolls up, like `MOUSEEVENTF_WHEEL`.
-    pub wheel: i32,
+    pub wheel: f32,
     /// Positive scrolls right, like `MOUSEEVENTF_HWHEEL`.
-    pub hwheel: i32,
+    pub hwheel: f32,
 }
 
-/// State of one session. Keeps sub pixel remainders so slow motion is not lost.
+impl Delta {
+    /// Order used by the jitter buffer: `[dx, dy, wheel, hwheel]`.
+    pub fn to_array(self) -> [f32; 4] {
+        [self.dx, self.dy, self.wheel, self.hwheel]
+    }
+}
+
+/// State of one session: last applied packet.
 #[derive(Debug, Default)]
 pub struct Tracker {
     last_seq: u32,
     last: Motion,
-    remainder: [f32; 4],
 }
 
 impl Tracker {
@@ -66,7 +73,7 @@ impl Tracker {
     }
 
     /// Applies a packet that passed [`Tracker::is_new`].
-    pub fn apply(&mut self, seq: u32, motion: &Motion, config: &Config) -> Output {
+    pub fn apply(&mut self, seq: u32, motion: &Motion, config: &Config) -> Delta {
         let dt_us = motion.time_us.saturating_sub(self.last.time_us);
         // Wrapping difference: totals may overflow, the difference stays correct.
         let units = [
@@ -83,24 +90,11 @@ impl Tracker {
         let wheel = WHEEL_PER_DP * config.scroll_speed / UNITS_PER_DP;
         // Natural scrolling: fingers down move the content down, which is wheel up.
         let direction = if config.natural_scroll { 1.0 } else { -1.0 };
-        let scaled = [
-            units[0] as f32 * pointer,
-            units[1] as f32 * pointer,
-            -(units[2] as f32) * wheel * direction,
-            units[3] as f32 * wheel * direction,
-        ];
-
-        let mut out = [0i32; 4];
-        for i in 0..4 {
-            let value = scaled[i] + self.remainder[i];
-            out[i] = value.trunc() as i32;
-            self.remainder[i] = value - out[i] as f32;
-        }
-        Output {
-            dx: out[0],
-            dy: out[1],
-            hwheel: out[2],
-            wheel: out[3],
+        Delta {
+            dx: units[0] as f32 * pointer,
+            dy: units[1] as f32 * pointer,
+            hwheel: -(units[2] as f32) * wheel * direction,
+            wheel: units[3] as f32 * wheel * direction,
         }
     }
 }
@@ -140,9 +134,9 @@ mod tests {
     fn converts_totals_to_pixels() {
         let mut t = Tracker::default();
         let out = t.apply(1, &motion(10 * 256, -20 * 256), &Config::default());
-        assert_eq!((out.dx, out.dy), (15, -30));
+        assert_eq!((out.dx, out.dy), (15.0, -30.0));
         let out = t.apply(2, &motion(12 * 256, -20 * 256), &Config::default());
-        assert_eq!((out.dx, out.dy), (3, 0));
+        assert_eq!((out.dx, out.dy), (3.0, 0.0));
     }
 
     #[test]
@@ -151,20 +145,7 @@ mod tests {
         t.apply(1, &motion(256, 0), &Config::default());
         // Packet 2 is lost, packet 3 still carries the full total.
         let out = t.apply(3, &motion(3 * 256, 0), &Config::default());
-        assert_eq!(out.dx, 3);
-    }
-
-    #[test]
-    fn keeps_sub_pixel_remainder() {
-        // 26/256 dp at 1.5 px per dp is 0.152 px per packet, never a pixel on its own.
-        let mut t = Tracker::default();
-        let sum: i32 = (1..=10u32)
-            .map(|seq| {
-                t.apply(seq, &motion(26 * seq as i32, 0), &Config::default())
-                    .dx
-            })
-            .sum();
-        assert_eq!(sum, 1);
+        assert_eq!(out.dx, 3.0);
     }
 
     #[test]
@@ -176,7 +157,7 @@ mod tests {
             &motion((i32::MAX - 255).wrapping_add(512), 0),
             &Config::default(),
         );
-        assert_eq!(out.dx, 3);
+        assert_eq!(out.dx, 3.0);
     }
 
     #[test]
@@ -198,9 +179,9 @@ mod tests {
         };
         // Fingers move down and right by 40 dp.
         let out = Tracker::default().apply(1, &scroll(40 * 256, 40 * 256), &natural);
-        assert_eq!((out.wheel, out.hwheel), (120, -120));
+        assert_eq!((out.wheel, out.hwheel), (120.0, -120.0));
         let out = Tracker::default().apply(1, &scroll(40 * 256, 40 * 256), &classic);
-        assert_eq!((out.wheel, out.hwheel), (-120, 120));
+        assert_eq!((out.wheel, out.hwheel), (-120.0, 120.0));
     }
 
     #[test]
@@ -210,7 +191,7 @@ mod tests {
             ..Config::default()
         };
         let out = Tracker::default().apply(1, &motion(10 * 256, 0), &fast);
-        assert_eq!(out.dx, 30);
+        assert_eq!(out.dx, 30.0);
     }
 
     fn timed(x: i32, time_us: u64) -> Motion {
@@ -227,7 +208,7 @@ mod tests {
         let mut t = Tracker::default();
         t.apply(1, &timed(0, 1_000), &Config::default());
         let out = t.apply(2, &timed(4 * 256, 33_000), &Config::default());
-        assert_eq!(out.dx, 6);
+        assert_eq!(out.dx, 6.0);
     }
 
     #[test]
@@ -236,7 +217,7 @@ mod tests {
         let mut t = Tracker::default();
         t.apply(1, &timed(0, 1_000), &Config::default());
         let out = t.apply(2, &timed(40 * 256, 9_000), &Config::default());
-        assert_eq!(out.dx, 120);
+        assert_eq!(out.dx, 120.0);
 
         let linear = Config {
             acceleration: 0.0,
@@ -244,7 +225,7 @@ mod tests {
         };
         let mut t = Tracker::default();
         t.apply(1, &timed(0, 1_000), &linear);
-        assert_eq!(t.apply(2, &timed(40 * 256, 9_000), &linear).dx, 60);
+        assert_eq!(t.apply(2, &timed(40 * 256, 9_000), &linear).dx, 60.0);
     }
 
     #[test]
@@ -252,6 +233,6 @@ mod tests {
         let mut t = Tracker::default();
         t.apply(1, &timed(0, 1_000), &Config::default());
         let out = t.apply(2, &timed(40 * 256, 500_000), &Config::default());
-        assert_eq!(out.dx, 60);
+        assert_eq!(out.dx, 60.0);
     }
 }

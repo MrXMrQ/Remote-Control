@@ -2,6 +2,10 @@
 //!
 //! The thread owns all state. Python talks to it only through a channel, so
 //! the hot path never waits for a lock or for the GIL.
+//!
+//! While motion waits in the jitter buffer, the thread ticks at 1 kHz and
+//! polls the socket every tick. Otherwise it blocks on the socket, so an idle
+//! host costs no CPU.
 
 use std::collections::VecDeque;
 use std::io;
@@ -15,7 +19,9 @@ use std::time::{Duration, Instant};
 
 use crate::keys::Key;
 use crate::packet::{self, Cipher, PacketError};
+use crate::playout::{Delay, Output, Playout};
 use crate::sink::{Button, InputSink};
+use crate::timer::Timer;
 use crate::tracker::{Config, Tracker};
 
 /// A button waits at most this long for the motion packet it follows.
@@ -24,6 +30,12 @@ const BUTTON_WAIT: Duration = Duration::from_millis(50);
 const OLD_SESSION_GRACE: Duration = Duration::from_secs(1);
 /// Upper bound for how long the thread sleeps without packets or commands.
 const IDLE_TICK: Duration = Duration::from_millis(10);
+/// Interval of the input loop while motion is buffered.
+const TICK: Duration = Duration::from_millis(1);
+/// A tick this late counts as late in the stats.
+const LATE_TICK: Duration = Duration::from_micros(500);
+/// Packets read per tick at most, so a flood cannot stall the loop.
+const MAX_PACKETS_PER_TICK: usize = 64;
 
 /// Down, up, or both at once (click, key press).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,6 +67,7 @@ pub enum Command {
         after: u32,
     },
     Configure(Config),
+    SetDelay(Delay),
     Stop,
 }
 
@@ -67,10 +80,13 @@ pub struct Stats {
     pub unknown_session: AtomicU64,
     pub replayed: AtomicU64,
     pub auth_failed: AtomicU64,
+    /// Ticks of the 1 kHz loop, and those that woke more than `LATE_TICK` late.
+    pub ticks: AtomicU64,
+    pub late_ticks: AtomicU64,
 }
 
 impl Stats {
-    pub fn snapshot(&self) -> [(&'static str, u64); 6] {
+    pub fn snapshot(&self) -> [(&'static str, u64); 8] {
         let get = |c: &AtomicU64| c.load(Ordering::Relaxed);
         [
             ("received", get(&self.received)),
@@ -79,6 +95,8 @@ impl Stats {
             ("unknown_session", get(&self.unknown_session)),
             ("replayed", get(&self.replayed)),
             ("auth_failed", get(&self.auth_failed)),
+            ("ticks", get(&self.ticks)),
+            ("late_ticks", get(&self.late_ticks)),
         ]
     }
 }
@@ -173,6 +191,7 @@ struct Session {
     id: u32,
     cipher: Cipher,
     tracker: Tracker,
+    playout: Playout,
 }
 
 struct Pending {
@@ -185,6 +204,11 @@ struct Worker {
     sink: Box<dyn InputSink>,
     stats: Arc<Stats>,
     config: Config,
+    delay: Delay,
+    timer: Timer,
+    /// Start of the host clock used by the jitter buffer.
+    epoch: Instant,
+    next_tick: Instant,
     session: Option<Session>,
     previous: Option<(Session, Instant)>,
     pending: VecDeque<Pending>,
@@ -198,6 +222,10 @@ impl Worker {
             sink,
             stats,
             config: Config::default(),
+            delay: Delay::default(),
+            timer: Timer::new(),
+            epoch: Instant::now(),
+            next_tick: Instant::now(),
             session: None,
             previous: None,
             pending: VecDeque::new(),
@@ -210,6 +238,7 @@ impl Worker {
         raise_priority();
         // Larger than a packet, so oversized datagrams are seen and dropped.
         let mut buf = [0u8; 128];
+        let mut ticking = false;
         loop {
             while let Ok(command) = commands.try_recv() {
                 if !self.handle(command) {
@@ -217,13 +246,78 @@ impl Worker {
                     return;
                 }
             }
-            // Errors (timeouts, ICMP resets on Windows) only mean: no packet now.
-            if let Ok(len) = socket.recv(&mut buf)
+            let playing = self.is_playing();
+            if playing != ticking {
+                // Ticking polls the socket, idle blocks on it with a timeout.
+                let _ = socket.set_nonblocking(playing);
+                ticking = playing;
+                self.next_tick = Instant::now() + TICK;
+            }
+            // Errors (timeouts, would block, ICMP resets on Windows) only mean: no packet now.
+            if ticking {
+                self.timer.sleep_until(self.next_tick);
+                self.count_tick();
+                for _ in 0..MAX_PACKETS_PER_TICK {
+                    match socket.recv(&mut buf) {
+                        Ok(0) => {}
+                        Ok(len) => self.packet(&buf[..len]),
+                        Err(_) => break,
+                    }
+                }
+            } else if let Ok(len) = socket.recv(&mut buf)
                 && len > 0
             {
                 self.packet(&buf[..len]);
             }
-            self.flush_buttons(Instant::now());
+            let now = Instant::now();
+            self.play(now);
+            self.flush_buttons(now);
+        }
+    }
+
+    fn count_tick(&mut self) {
+        let now = Instant::now();
+        bump(&self.stats.ticks);
+        if now.saturating_duration_since(self.next_tick) > LATE_TICK {
+            bump(&self.stats.late_ticks);
+        }
+        self.next_tick += TICK;
+        if self.next_tick < now {
+            // Fell behind (thread was not scheduled): continue from now, no catch up burst.
+            self.next_tick = now + TICK;
+        }
+    }
+
+    fn sessions(&mut self) -> impl Iterator<Item = &mut Session> {
+        self.session
+            .iter_mut()
+            .chain(self.previous.iter_mut().map(|(s, _)| s))
+    }
+
+    fn is_playing(&mut self) -> bool {
+        self.sessions().any(|s| s.playout.is_playing())
+    }
+
+    fn now_us(&self, now: Instant) -> i64 {
+        i64::try_from(now.duration_since(self.epoch).as_micros()).unwrap_or(i64::MAX)
+    }
+
+    /// Plays buffered motion up to `now` and injects it.
+    fn play(&mut self, now: Instant) {
+        let (now_us, delay) = (self.now_us(now), self.delay);
+        let mut out = Output::default();
+        for session in self.sessions() {
+            let o = session.playout.tick(now_us, delay);
+            out.dx = out.dx.saturating_add(o.dx);
+            out.dy = out.dy.saturating_add(o.dy);
+            out.wheel = out.wheel.saturating_add(o.wheel);
+            out.hwheel = out.hwheel.saturating_add(o.hwheel);
+        }
+        if out.dx != 0 || out.dy != 0 {
+            self.sink.move_by(out.dx, out.dy);
+        }
+        if out.wheel != 0 || out.hwheel != 0 {
+            self.sink.wheel(out.wheel, out.hwheel);
         }
     }
 
@@ -235,6 +329,7 @@ impl Worker {
                     id,
                     cipher: Cipher::new(&key),
                     tracker: Tracker::default(),
+                    playout: Playout::default(),
                 };
                 self.previous = self.session.replace(new).map(|old| (old, Instant::now()));
             }
@@ -255,6 +350,7 @@ impl Worker {
                 self.flush_buttons(Instant::now());
             }
             Command::Configure(config) => self.config = config,
+            Command::SetDelay(delay) => self.delay = delay,
             Command::Stop => return false,
         }
         true
@@ -262,6 +358,7 @@ impl Worker {
 
     fn packet(&mut self, buf: &[u8]) {
         bump(&self.stats.received);
+        let now_us = self.now_us(Instant::now());
         let header = match packet::parse_header(buf) {
             Ok(header) => header,
             Err(_) => return bump(&self.stats.malformed),
@@ -288,20 +385,17 @@ impl Worker {
             }
         };
 
-        let out = session.tracker.apply(header.seq, &motion, &self.config);
-        if out.dx != 0 || out.dy != 0 {
-            self.sink.move_by(out.dx, out.dy);
-        }
-        if out.wheel != 0 || out.hwheel != 0 {
-            self.sink.wheel(out.wheel, out.hwheel);
-        }
+        let delta = session.tracker.apply(header.seq, &motion, &self.config);
+        session
+            .playout
+            .push(header.seq, motion.time_us, now_us, delta.to_array());
         bump(&self.stats.applied);
     }
 
-    /// Applies actions in order, each once its motion packet arrived or it waited long enough.
+    /// Applies actions in order, each once its motion packet was played or it waited long enough.
     /// An action never overtakes an earlier one, so modifiers and clicks stay in order.
     fn flush_buttons(&mut self, now: Instant) {
-        let applied = self.session.as_ref().map_or(0, |s| s.tracker.last_seq());
+        let applied = self.session.as_ref().map_or(0, |s| s.playout.played_seq());
         while let Some(next) = self.pending.front() {
             if next.after > applied && now.duration_since(next.since) < BUTTON_WAIT {
                 break;
@@ -363,17 +457,22 @@ impl Worker {
     }
 }
 
-/// Registers the thread with MMCSS, so Windows schedules it ahead of normal work.
+/// Registers the thread with MMCSS at high priority, so Windows schedules it ahead of normal work.
 fn raise_priority() {
     #[cfg(windows)]
     {
-        use windows_sys::Win32::System::Threading::AvSetMmThreadCharacteristicsW;
+        use windows_sys::Win32::System::Threading::{
+            AVRT_PRIORITY_HIGH, AvSetMmThreadCharacteristicsW, AvSetMmThreadPriority,
+        };
         let task: Vec<u16> = "Games\0".encode_utf16().collect();
         let mut index = 0u32;
         // SAFETY: `task` is a NUL terminated UTF-16 string that outlives the call.
         // The handle is released by Windows when the thread ends.
         unsafe {
-            AvSetMmThreadCharacteristicsW(task.as_ptr(), &mut index);
+            let handle = AvSetMmThreadCharacteristicsW(task.as_ptr(), &mut index);
+            if !handle.is_null() {
+                AvSetMmThreadPriority(handle, AVRT_PRIORITY_HIGH);
+            }
         }
     }
 }
@@ -445,6 +544,8 @@ mod tests {
             let engine =
                 Engine::start("127.0.0.1:0".parse().unwrap(), Box::new(events.clone())).unwrap();
             engine.send(Command::SetSession { id: 1, key: KEY });
+            // Without jitter buffer, so motion shows up as one event per packet.
+            engine.send(Command::SetDelay(Delay::Off));
             let client = UdpSocket::bind("127.0.0.1:0").unwrap();
             client.connect(engine.local_addr()).unwrap();
             Self {
@@ -456,8 +557,13 @@ mod tests {
         }
 
         fn send(&self, session: u32, seq: u32, x_dp: i32) {
+            self.send_at(session, seq, x_dp, 0);
+        }
+
+        fn send_at(&self, session: u32, seq: u32, x_dp: i32, time_us: u64) {
             let motion = Motion {
                 x: x_dp * 256,
+                time_us,
                 ..Motion::default()
             };
             self.client
@@ -625,5 +731,46 @@ mod tests {
                 Event::Text("Hallo ä".into()),
             ]
         );
+    }
+
+    fn moved(events: &[Event]) -> i32 {
+        events
+            .iter()
+            .map(|e| match e {
+                Event::Move(dx, _) => *dx,
+                _ => 0,
+            })
+            .sum()
+    }
+
+    #[test]
+    fn buffered_motion_is_spread_over_ticks() {
+        let h = Harness::new();
+        h.engine.send(Command::SetDelay(Delay::Fixed(16_000)));
+        h.engine.send(Command::Configure(Config {
+            acceleration: 0.0,
+            ..Config::default()
+        }));
+        // Two samples 8 ms apart arrive together: 15 px each.
+        h.send_at(1, 1, 10, 1_000_000);
+        h.send_at(1, 2, 20, 1_008_000);
+        let events = h.wait_for(|e| moved(e) >= 30);
+        assert_eq!(moved(&events), 30);
+        assert!(events.len() > 2, "{events:?}");
+        assert!(h.count("ticks") > 0);
+    }
+
+    #[test]
+    fn click_waits_until_its_motion_was_played() {
+        let h = Harness::new();
+        h.engine.send(Command::SetDelay(Delay::Fixed(10_000)));
+        h.engine.send(button(Button::Left, ButtonAction::Click, 1));
+        h.send_at(1, 1, 10, 1_000_000);
+        let events = h.wait_for(|e| e.len() >= 3 && moved(e) >= 15);
+        let click = events
+            .iter()
+            .position(|e| *e == Event::Button(Button::Left, true))
+            .unwrap();
+        assert_eq!(moved(&events[..click]), 15, "{events:?}");
     }
 }
