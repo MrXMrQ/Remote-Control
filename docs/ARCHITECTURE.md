@@ -96,7 +96,7 @@ Core, input path and other modules stay unchanged.
 | Input thread (Rust) | UDP receive, decrypt, jitter buffer, curve, `SendInput` | High, registered with MMCSS |
 | Event loop thread | asyncio: control and bulk servers, module handlers | Normal |
 | Main thread | Tray icon and menu (pystray) | Normal |
-| Pairing window thread | Tk window with the pairing code, only while it is shown | Normal |
+| Window process | pywebview (WebView2) window, only while it is open; JSON lines over its stdin and stdout | Normal |
 | Capture worker process | Screen capture and thumbnail encoding | Below normal |
 
 The input thread is a native Rust thread. It never takes the GIL, does not allocate per packet, does not log on the hot path and never waits for the event loop. Clicks and keys reach it from Python through a lock free queue.
@@ -200,7 +200,7 @@ sequenceDiagram
     H-->>A: mDNS announce _remotecontrol._tcp
     A->>H: TLS 1.3 connect (self signed certificates)
     A->>H: pair start
-    H->>User: tray window shows a 6 digit code
+    H->>User: host window shows a 6 digit code
     User->>A: types the code
     A->>H: CPace with the code, bound to both certificates
     H-->>A: paired
