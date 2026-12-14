@@ -8,6 +8,8 @@ dynamic = ["version"]
 dependencies = [
     "cryptography>=46",
     "ifaddr>=0.2",
+    "pillow>=12",
+    "pystray>=0.19.5",
     "zeroconf>=0.150",
 ]
 
