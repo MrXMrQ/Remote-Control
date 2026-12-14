@@ -7,7 +7,7 @@ How the repository is checked, benchmarked and released with GitHub Actions. Fre
 | `ci.yml`, `CI result`, host | ✓ Active |
 | android | ✓ Active |
 | docs | Planned |
-| bench | Planned |
+| bench | ✓ Active |
 | release | Planned |
 | Dependabot | Planned |
 
@@ -47,6 +47,8 @@ One workflow (`ci.yml`) runs on every pull request and on pushes to `dev` and `m
 │   ├── _android.yml        Reusable: app lint, test, build
 │   ├── _docs.yml           Reusable: Markdown lint, link check
 │   └── _bench.yml          Reusable: benchmarks base vs PR
+├── scripts/
+│   └── bench_compare.py    Benchmark table and thresholds
 ├── filters.yml             Path filters per component
 └── dependabot.yml
 ```
@@ -71,7 +73,7 @@ Each component has one reusable workflow (`workflow_call`). `ci.yml` only wires 
 | host | `windows-latest` | `ruff check`, `ruff format --check`, `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, build `rc_input` with maturin, `pytest` |
 | android | `ubuntu-latest` | `ktlintCheck`, `testDebugUnitTest`, `assembleDebug`, debug APK as artifact (7 days) |
 | docs | `ubuntu-latest` | Markdown lint, link check |
-| bench | `windows-latest` | Builds base branch and PR in the same job, runs the benchmarks on both, compares |
+| bench | `windows-latest` | Pull requests touching `host/native/`: builds base and PR in the same job, runs the benchmarks on both, compares |
 | CI result | `ubuntu-latest` | Fails if any job above failed or was cancelled |
 
 Android builds on Ubuntu because it needs nothing from Windows and starts faster. The host needs Windows for `SendInput` and the Win32 bindings.
@@ -85,8 +87,10 @@ Shared runners vary in speed from run to run. Comparing against numbers stored f
 | Result | Action |
 | --- | --- |
 | Within tolerance | Nothing |
-| Slower beyond the warning threshold | Comment on the pull request with the table |
-| Slower beyond the failure threshold | Job fails |
+| Slower than +10 % (warning) | Comment on the pull request with the table |
+| Slower than +25 % (failure) | Comment and job fails |
+
+Differences below 20 ns are ignored as runner noise. The table is always in the job summary. Benchmarks: `host/native/benches/`, comparison: `.github/scripts/bench_compare.py`.
 
 Covered: decryption, packet parsing, jitter buffer, acceleration curve, full packet to `SendInput` path with a stubbed `SendInput`. Budgets are in [ARCHITECTURE.md](ARCHITECTURE.md#budgets).
 
