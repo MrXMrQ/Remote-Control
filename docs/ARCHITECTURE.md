@@ -158,7 +158,7 @@ sequenceDiagram
 
 1. The phone sends one UDP packet per touch frame: sequence number, timestamp and the running totals of motion and scroll since session start.
 2. The host drops packets older than the last applied sequence number and applies the difference to the last applied totals. A lost packet loses no motion, because the next packet contains it.
-3. Wi-Fi delivers packets in bursts. A small jitter buffer (default 1 frame, configurable 0 to 16 ms) collects deltas, and the input loop spreads them evenly over its ticks. This trades a few milliseconds of latency for even motion.
+3. Wi-Fi delivers packets in bursts. The jitter buffer maps the phone timestamps to the host clock and plays each sample one packet interval plus a tolerance after it was taken (tolerance default one frame, configurable up to 16 ms). The input loop ticks at 1 kHz while motion is buffered and interpolates between samples, so bursts become even motion. This trades a few milliseconds of latency for smoothness. Clicks wait until their motion was played.
 4. The host applies its own acceleration curve and calls `SendInput` with relative motion. Windows "Enhance pointer precision" also affects relative input; the settings screen notes this.
 5. Clicks travel over TCP and carry the last UDP sequence number sent before them. The host applies a click only after that motion has been applied, so a click never lands at an old position.
 

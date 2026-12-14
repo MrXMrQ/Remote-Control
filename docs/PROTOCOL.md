@@ -349,6 +349,8 @@ Settings live on the host. The app reads and changes them.
 | `natural_scroll` | boolean | true | |
 | `jitter_buffer_ms` | integer | 0 (one frame) | 0 to 16 |
 
+`jitter_buffer_ms` is how late a motion packet may arrive and still be played smoothly. 0 means one packet interval, measured by the host. Motion is played this long plus one packet interval after the touch.
+
 Values outside the range are answered with `core.error` `invalid_message`; no field is changed.
 
 ---
