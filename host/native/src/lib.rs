@@ -8,7 +8,9 @@ pub mod engine;
 pub mod focus;
 pub mod keys;
 pub mod packet;
+pub mod playout;
 pub mod sink;
+pub mod timer;
 pub mod tracker;
 
 use std::collections::HashMap;
@@ -22,6 +24,7 @@ use engine::{Action, ButtonAction, Command, Engine};
 use focus::FocusWatcher;
 use keys::Key;
 use packet::{Cipher, Motion};
+use playout::Delay;
 use sink::{Button, NullSink, system_sink};
 use tracker::Config;
 
@@ -174,17 +177,34 @@ impl PyEngine {
     }
 
     /// Pointer settings, ranges as in `pointer.settings`.
-    #[pyo3(signature = (sensitivity = 1.0, acceleration = 1.0, scroll_speed = 1.0, natural_scroll = true))]
+    /// `jitter_buffer_ms` 0 is one frame, measured from the packet rate.
+    #[pyo3(signature = (
+        sensitivity = 1.0,
+        acceleration = 1.0,
+        scroll_speed = 1.0,
+        natural_scroll = true,
+        jitter_buffer_ms = 0,
+    ))]
     fn configure(
         &self,
         sensitivity: f32,
         acceleration: f32,
         scroll_speed: f32,
         natural_scroll: bool,
+        jitter_buffer_ms: u32,
     ) -> PyResult<()> {
         check_range("sensitivity", sensitivity, 0.1, 5.0)?;
         check_range("acceleration", acceleration, 0.0, 3.0)?;
         check_range("scroll_speed", scroll_speed, 0.1, 5.0)?;
+        if jitter_buffer_ms > 16 {
+            return Err(PyValueError::new_err(
+                "jitter_buffer_ms must be between 0 and 16",
+            ));
+        }
+        self.inner.send(Command::SetDelay(match jitter_buffer_ms {
+            0 => Delay::Auto,
+            ms => Delay::Fixed(ms * 1000),
+        }));
         self.inner.send(Command::Configure(Config {
             sensitivity,
             acceleration,
@@ -194,7 +214,7 @@ impl PyEngine {
         Ok(())
     }
 
-    /// Packet counters since start.
+    /// Packet and tick counters since start.
     fn stats(&self) -> HashMap<&'static str, u64> {
         self.inner.stats().snapshot().into_iter().collect()
     }
