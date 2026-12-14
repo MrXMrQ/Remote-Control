@@ -9,10 +9,19 @@ publish = false
 [lib]
 name = "rc_input"
 crate-type = ["cdylib", "rlib"]
+# Benchmarks live in benches/, so `cargo bench --benches` takes Criterion options.
+bench = false
 
 [dependencies]
 pyo3 = { version = "0.27", features = ["abi3-py312"] }
 chacha20poly1305 = { version = "0.11", default-features = false }
+
+[dev-dependencies]
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+
+[[bench]]
+name = "hot_path"
+harness = false
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = [
