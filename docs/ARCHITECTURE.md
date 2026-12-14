@@ -95,7 +95,8 @@ Core, input path and other modules stay unchanged.
 | --- | --- | --- |
 | Input thread (Rust) | UDP receive, decrypt, jitter buffer, curve, `SendInput` | High, registered with MMCSS |
 | Event loop thread | asyncio: control and bulk servers, module handlers | Normal |
-| Main thread | Tray | Normal |
+| Main thread | Tray icon and menu (pystray) | Normal |
+| Pairing window thread | Tk window with the pairing code, only while it is shown | Normal |
 | Capture worker process | Screen capture and thumbnail encoding | Below normal |
 
 The input thread is a native Rust thread. It never takes the GIL, does not allocate per packet, does not log on the hot path and never waits for the event loop. Clicks and keys reach it from Python through a lock free queue.

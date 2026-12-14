@@ -113,6 +113,7 @@ class ControlServer:
         self.pins = pins
         self.host_name = host_name or socket.gethostname()
         self.modules: dict[str, int] = {}
+        self.on_change: list[Callable[[], None]] = []
         self._handlers: dict[str, Handler] = {}
         self._host = host
         self._port = port
@@ -167,6 +168,7 @@ class ControlServer:
         conn = self._by_device.get(fp)
         if conn:
             await conn.close("revoked")
+        self._changed()
 
     def _mark_paired(self, conn: Connection) -> None:
         assert conn.peer_fp is not None
@@ -177,6 +179,15 @@ class ControlServer:
             task = asyncio.create_task(old.close("replaced"))
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)
+        self._changed()
+
+    def _changed(self) -> None:
+        """Tells listeners that paired or connected devices changed."""
+        for callback in self.on_change:
+            try:
+                callback()
+            except Exception:
+                log.exception("change callback failed")
 
     async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         sock = writer.get_extra_info("socket")
@@ -201,6 +212,7 @@ class ControlServer:
             self._connections.discard(conn)
             if conn.peer_fp and self._by_device.get(conn.peer_fp) is conn:
                 del self._by_device[conn.peer_fp]
+                self._changed()
             await conn.close()
             log.info("%s disconnected", conn.name)
 

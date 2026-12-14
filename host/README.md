@@ -40,7 +40,8 @@ Requirements: [uv](https://docs.astral.sh/uv/), Rust via [rustup](https://rustup
 | Task | Command (in `host/`) |
 | --- | --- |
 | Install, build native module | `uv sync` |
-| Run | `uv run remote-control` |
+| Run with tray icon | `uv run remote-control` |
+| Run in the console only | `uv run remote-control --no-tray` |
 | Tests | `uv run pytest` |
 | Lint, format | `uv run ruff check .`, `uv run ruff format .` |
 | Rust lint, tests (in `native/`) | `cargo clippy --all-targets -- -D warnings`, `cargo test` |
@@ -48,4 +49,17 @@ Requirements: [uv](https://docs.astral.sh/uv/), Rust via [rustup](https://rustup
 
 `uv sync` and `uv run` rebuild the native module automatically when files in `native/` change.
 
-The host keeps its certificate, key and paired devices in `%APPDATA%\RemoteControl` (`RC_DATA_DIR` overrides it). Deleting the folder removes all pairings.
+The host keeps its certificate, key and paired devices in `%APPDATA%\RemoteControl` (`RC_DATA_DIR` overrides it). Deleting the folder removes all pairings. Logs are in its `logs` folder, also reachable from the tray menu.
+
+---
+
+## Tray
+
+| Entry | Function |
+| --- | --- |
+| Icon | Grey: waiting for a phone · Blue: phone connected |
+| Paired devices | Lists devices, `Remove` deletes the pairing |
+| Settings → Start with Windows | Entry under `HKCU\…\Run`, starts without a console window |
+| Quit | Stops the host |
+
+The pairing code shows up in a small window while a phone pairs. Only one host runs per Windows user.
