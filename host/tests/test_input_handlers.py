@@ -19,9 +19,15 @@ class RecordingEngine:
         self.calls.append(("button", (button, action, after)))
 
     def configure(
-        self, sensitivity: float, acceleration: float, scroll_speed: float, natural_scroll: bool
+        self,
+        sensitivity: float,
+        acceleration: float,
+        scroll_speed: float,
+        natural_scroll: bool,
+        jitter_buffer_ms: int,
     ) -> None:
-        self.calls.append(("configure", (sensitivity, acceleration, scroll_speed, natural_scroll)))
+        args = (sensitivity, acceleration, scroll_speed, natural_scroll, jitter_buffer_ms)
+        self.calls.append(("configure", args))
 
     def key(self, code: str, action: str) -> None:
         if code == "Nope":
@@ -73,12 +79,13 @@ async def test_settings_are_validated_saved_and_sent(
     await client.send("pointer.set_settings", {"sensitivity": 2, "scroll_speed": 9}, id_=1)
     assert (await client.receive()).data["code"] == "invalid_message"
 
-    await client.send("pointer.set_settings", {"sensitivity": 2, "natural_scroll": False}, id_=2)
+    changes = {"sensitivity": 2, "natural_scroll": False, "jitter_buffer_ms": 4}
+    await client.send("pointer.set_settings", changes, id_=2)
     reply = await client.receive()
     assert (reply.type, reply.re) == ("pointer.settings", 2)
     assert reply.data["sensitivity"] == 2.0
     assert reply.data["scroll_speed"] == 1.0
-    assert engine.calls[-1] == ("configure", (2.0, 1.0, 1.0, False))
+    assert engine.calls[-1] == ("configure", (2.0, 1.0, 1.0, False, 4))
     assert json.loads(path.read_text())["natural_scroll"] is False
 
     restarted = Pointer(server, RecordingEngine(), path)
