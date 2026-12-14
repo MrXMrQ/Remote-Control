@@ -4,8 +4,9 @@ os.environ.setdefault("PYSTRAY_BACKEND", "dummy")  # no real tray in tests
 
 import pystray
 
+from remote_control.core.settings import Setting
 from remote_control.core.status import Device, HostStatus
-from remote_control.tray.icon import Setting, Tray, tooltip
+from remote_control.tray.icon import Tray, tooltip
 
 
 def _texts(menu: pystray.Menu) -> list[str]:
@@ -28,7 +29,7 @@ def test_menu_follows_status() -> None:
         HostStatus("PC"),
         remove_device=removed.append,
         quit=lambda: quit_calls.append(True),
-        settings=[Setting("Start with Windows", lambda: enabled[0], set_enabled)],
+        settings=[Setting("autostart", "Start with Windows", "", lambda: enabled[0], set_enabled)],
     )
     tray._icon._update_menu = lambda: None  # the dummy backend has no native menu
     menu = tray._icon.menu

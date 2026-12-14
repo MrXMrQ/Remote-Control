@@ -32,10 +32,13 @@ async def test_status_follows_devices(
     server.on_change.append(lambda: seen.append(status_of(server)))
     await server.start()
     try:
-        assert status_of(server).devices == (Device(fingerprint(der), "Pixel", False),)
+        (device,) = status_of(server).devices
+        assert (device.fp, device.name, device.connected) == (fingerprint(der), "Pixel", False)
+        assert device.paired_at
         client = await connect(server, (cert_path, key_path))
         await client.hello()
-        assert seen[-1].connected == (Device(fingerprint(der), "Pixel", True),)
+        (device,) = seen[-1].connected
+        assert (device.name, device.address) == ("Pixel", "127.0.0.1")
 
         await server.revoke(fingerprint(der))
         await client.receive()  # core.bye

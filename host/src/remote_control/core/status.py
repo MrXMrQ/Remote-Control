@@ -8,6 +8,8 @@ class Device:
     fp: bytes
     name: str
     connected: bool
+    paired_at: str = ""  # ISO 8601, UTC
+    address: str = ""  # IP while connected
 
 
 @dataclass(frozen=True, slots=True)
