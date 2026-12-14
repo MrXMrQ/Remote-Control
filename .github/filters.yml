@@ -7,6 +7,11 @@ host:
   - ".github/workflows/ci.yml"
   - ".github/filters.yml"
 
+native:
+  - "host/native/**"
+  - ".github/workflows/_bench.yml"
+  - ".github/scripts/bench_compare.py"
+
 android:
   - "android/**"
   - ".github/workflows/_android.yml"

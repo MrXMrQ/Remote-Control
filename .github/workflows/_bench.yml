@@ -1,0 +1,72 @@
+name: Bench
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+env:
+  # Base and PR share one target dir: dependencies build once, Criterion keeps both baselines.
+  CARGO_TARGET_DIR: ${{ github.workspace }}/host/native/target
+  BENCH_ARGS: --warm-up-time 3 --measurement-time 5
+
+jobs:
+  bench:
+    name: Benchmarks
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: host/native
+
+      - name: Check out base
+        run: git worktree add "$RUNNER_TEMP/base" "${{ github.event.pull_request.base.sha }}"
+
+      # Base first, then PR, on the same runner. Only relative results count.
+      - name: Bench base
+        working-directory: ${{ runner.temp }}/base/host/native
+        run: |
+          if [ -d benches ]; then
+            cargo bench --benches -- --save-baseline base $BENCH_ARGS
+          else
+            echo "Base has no benchmarks."
+          fi
+
+      - name: Bench PR
+        working-directory: host/native
+        run: cargo bench --benches -- --save-baseline pr $BENCH_ARGS
+
+      - name: Compare
+        id: compare
+        run: |
+          python .github/scripts/bench_compare.py "$CARGO_TARGET_DIR/criterion" base pr > "$RUNNER_TEMP/bench.md"
+          cat "$RUNNER_TEMP/bench.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # Fork PRs get a read only token, so a failed comment does not fail the job.
+      - name: Comment on pull request
+        if: steps.compare.outputs.level != 'ok'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" \
+            -F body=@"$RUNNER_TEMP/bench.md"
+
+      - name: Fail above threshold
+        if: steps.compare.outputs.level == 'fail'
+        run: |
+          echo "A hot path benchmark is slower than the failure threshold, see the job summary."
+          exit 1

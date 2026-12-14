@@ -457,6 +457,30 @@ impl Worker {
     }
 }
 
+/// The packet path of the input thread without socket and thread: header check,
+/// replay check, decryption, curve, jitter buffer and sink. Used by the benchmarks.
+#[doc(hidden)]
+pub struct Pipeline(Worker);
+
+impl Pipeline {
+    /// Session `session_id` with `key`, jitter buffer off.
+    pub fn new(sink: Box<dyn InputSink>, session_id: u32, key: [u8; 32]) -> Self {
+        let mut worker = Worker::new(sink, Arc::new(Stats::default()));
+        worker.handle(Command::SetSession {
+            id: session_id,
+            key,
+        });
+        worker.delay = Delay::Off;
+        Self(worker)
+    }
+
+    /// Handles one datagram and injects what is due.
+    pub fn packet(&mut self, buf: &[u8]) {
+        self.0.packet(buf);
+        self.0.play(Instant::now());
+    }
+}
+
 /// Registers the thread with MMCSS at high priority, so Windows schedules it ahead of normal work.
 fn raise_priority() {
     #[cfg(windows)]
